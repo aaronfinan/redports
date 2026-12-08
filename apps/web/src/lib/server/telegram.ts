@@ -113,7 +113,7 @@ export async function unlinkTelegramAccount(
     .eq("id", userId)
     .maybeSingle();
 
-  if (readError) return { ok: false, error: "Couldn't check your Telegram connection. Try again." };
+  if (readError) return { ok: false, error: "Couldn't check the Telegram connection. Try again." };
   if (!profile?.telegram_linked_at) {
     return { ok: false, error: "Telegram is not connected." };
   }

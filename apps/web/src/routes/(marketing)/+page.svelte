@@ -6,42 +6,52 @@
 
 	const steps = [
 		{
-			title: 'Connect your Red61 report',
-			body: 'Add the shareable link and login for your Full Sales report. We check it right away, so you know it works before you save it.'
+			title: 'Connect a Red61 report',
+			body: 'Add the shareable link and shareable login details for your Full Sales report.'
 		},
 		{
 			title: 'Choose where updates go',
-			body: 'A notification on your phone, a Telegram message, both, or neither. Pick a time, and whether you hear every day or only when sales change.'
+			body: 'A notification on your phone or PC, a Telegram message, both, or neither. Pick a time, and whether you hear every day or only when sales change.'
 		},
 		{
-			title: 'Open the app any time',
-			body: 'Every time you open Redports it fetches fresh figures from Red61, with totals and every performance.'
+			title: 'Live Stats',
+			body: 'Every time Redports opens, it fetches fresh figures from Red61, with totals and every performance.'
 		}
 	];
 </script>
 
 <svelte:head>
-	<title>Redports - Red61 sales on your phone</title>
-	<meta
-		name="description"
-		content="See your Red61 sales live in the Redports app, with a daily notification at a time you choose. Telegram optional. {page.data.tipsEnabled ? 'Free, with a tip jar.' : 'Free.'}"
-	/>
+	<title>Redports - Live Red61 reports on your phone</title>
+	<meta name="description" content="See your Red61 sales live in Redports on the web or in the app, with a daily notification at a time you choose." />
+	<link rel="canonical" href="{page.url.origin}/" />
+	<meta property="og:type" content="website" />
+	<meta property="og:url" content="{page.url.origin}/" />
+	<meta property="og:site_name" content="Redports" />
+	<meta property="og:title" content="Redports - Live Red61 reports on your phone" />
+	<meta property="og:description" content="See your Red61 sales live in Redports on the web or in the app, with a daily notification at a time you choose." />
+	<meta property="og:image" content="{page.url.origin}/og-image.png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta property="og:image:alt" content="Redports: Live Red61 reports on your phone." />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:image" content="{page.url.origin}/og-image.png" />
+	<meta name="twitter:title" content="Redports - Live Red61 reports on your phone" />
+	<meta name="twitter:description" content="See your Red61 sales live in Redports on the web or in the app, with a daily notification at a time you choose." />
 </svelte:head>
 
 <section class="hero">
 	<div class="container hero-grid">
 		<div class="hero-copy">
-			<h1>Your Red61 sales, on your phone.</h1>
+			<h1>Live Red61 reports on your phone.</h1>
 			<p class="hero-sub prose">
-				Live figures from your Red61 Full Sales report every time you open the app, and a daily notification at a
-				time you choose.
+				Live figures from a Red61 Full Sales report every time the app opens, and a daily notification at a time you choose.
 			</p>
-			<p class="hero-platforms">Installs as an app on iPhone, Android and computers. Telegram optional.</p>
+			<p class="hero-platforms">Installs as an app on iPhone, Android and computers. Telegram messages if you need them instead.</p>
 			<div class="cluster hero-actions">
 				<a href="/signup" class="btn btn-primary">Get started</a>
 				<a href="#how-it-works" class="btn btn-secondary">How it works</a>
 			</div>
-			<p class="hero-note">{page.data.tipsEnabled ? 'Free, with a tip jar.' : 'Free.'} No card needed.</p>
+			<p class="hero-note">{page.data.tipsEnabled ? 'Free (tips accepted).' : 'Free.'}</p>
 		</div>
 		<div class="hero-visual">
 			<PhonePreview />
@@ -51,7 +61,7 @@
 
 <section id="how-it-works" class="section">
 	<div class="container">
-		<h2>Set up once, check whenever</h2>
+		<h2>How it works</h2>
 		<ol class="steps">
 			{#each steps as step, index (step.title)}
 				<li class="step">
@@ -66,35 +76,15 @@
 	</div>
 </section>
 
-<section class="section section-alt">
-	<div class="container feature-grid">
-		<div class="feature-copy">
-			<h2>Live every time you open it.</h2>
-			<p class="prose">
-				Totals, gross and every performance, fetched fresh from Red61. The app keeps a history on your phone, so you
-				can see what changed since yesterday.
-			</p>
-		</div>
-		<div class="feature-copy">
-			<h2>One notification a day, at a time you choose.</h2>
-			<p class="prose">
-				Get one every day, or only when the sold count changes. Prefer chat? Turn on Telegram for any report, and ask
-				the bot for figures whenever you like.
-			</p>
-		</div>
-	</div>
-</section>
-
 <section id="privacy" class="section privacy-section">
 	<div class="container privacy-inner">
-		<h2>Your figures aren't stored</h2>
+		<h2>Sales figures aren't stored</h2>
 		<p class="prose">
-			Redports doesn't store your sales figures. Each time you open the app, or your daily update is due, we fetch
-			them fresh from Red61, send them to you, and discard them.
+			Redports doesn't store your sales figures. Each time you open the app, or your daily update is due, they are fetched fresh from Red61, sent to you, and discarded.
 		</p>
 		<p class="prose">
-			You can hide figures from lock-screen notifications, and your history lives on your own device.
-			<a href="/privacy">Read exactly what we keep</a>.
+			Figures can be hidden from lock-screen notifications, and history lives on your own device.
+			<a href="/privacy">Read exactly what is kept</a>.
 		</p>
 	</div>
 </section>
@@ -102,18 +92,16 @@
 <section id="free" class="section section-alt free-section">
 	<div class="container free-inner">
 		{#if page.data.tipsEnabled}
-			<h2>Free, with a tip jar</h2>
+			<h2>Free forever.</h2>
 			<p class="prose">
-				Redports is free. Tips keep it running. If it saves you time, you can leave a one-off or monthly tip
-				from your account, of whatever amount suits you.
+				Redports is free. Tips keep it running. If it saves you time, leave a one-off or monthly tip of any amount from the Account page.
 			</p>
 		{:else}
 			<h2>Free</h2>
 		{/if}
 		<ul class="free-points" role="list">
-			<li>Up to {DEFAULT_REPORT_LIMIT} reports per account. Need more? <a href={moreReportsMailto()}>Get in touch</a>.</li>
-			<li>Live figures, daily notifications and Telegram are all included.</li>
-			<li>No card needed to sign up.</li>
+			<li>Up to {DEFAULT_REPORT_LIMIT} reports per account. Gotta stop spam accounts somehow... Need more? <a href={moreReportsMailto()}>Get in touch</a>.</li>
+			<li>Live figures, daily notifications and Telegram (optional) are all included.</li>
 		</ul>
 		<div class="own-copy">
 			<p class="prose">
@@ -126,8 +114,8 @@
 
 <section class="section cta-section">
 	<div class="container cta-inner">
-		<h2>Stop logging in to check the numbers.</h2>
-		<a href="/signup" class="btn btn-primary">Get started</a>
+		<h2>Sick of pulling Red61 reports?</h2>
+		<a href="/signup" class="btn btn-primary">Create an account</a>
 	</div>
 </section>
 
@@ -248,23 +236,6 @@
 	.step p {
 		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
-	}
-
-	.feature-grid {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: var(--space-12);
-	}
-
-	@media (max-width: 860px) {
-		.feature-grid {
-			grid-template-columns: 1fr;
-		}
-	}
-
-	.feature-copy p {
-		margin-top: var(--space-4);
-		color: var(--color-ink-muted);
 	}
 
 	.privacy-section {

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { TEHO_STUDIO_NAME, TEHO_STUDIO_URL } from '$lib/constants/teho';
+	import { TEHO_STUDIO_URL } from '$lib/constants/teho';
 
 	interface Props {
-		variant?: 'footer' | 'billing' | 'compact';
+		variant?: 'billing' | 'compact';
 		class?: string;
 	}
 
@@ -15,22 +15,11 @@
 
 {#if variant === 'billing'}
 	<div class="teho-credit teho-credit-billing {className}">
-		<p class="teho-credit-lead">
-			Redports is a {@render wordmark()} product.
-		</p>
-		<p class="teho-credit-detail">
-			Built and maintained by
-			<a href={TEHO_STUDIO_URL} target="_blank" rel="noreferrer">{TEHO_STUDIO_NAME}</a>.
-		</p>
+		<p class="teho-credit-lead">A {@render wordmark()} studio project</p>
 	</div>
-{:else if variant === 'footer'}
-	<p class="teho-credit teho-credit-footer {className}">
-		Redports is a {@render wordmark()} product, built and maintained by
-		<a href={TEHO_STUDIO_URL} target="_blank" rel="noreferrer">{TEHO_STUDIO_NAME}</a>.
-	</p>
 {:else}
 	<p class="teho-credit teho-credit-compact {className}">
-		A {@render wordmark()} product
+		A {@render wordmark()} studio project
 	</p>
 {/if}
 
@@ -77,12 +66,6 @@
 		text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 	}
 
-	.teho-credit-footer {
-		font-size: var(--text-sm);
-		color: var(--color-ink-faint);
-		max-width: 42ch;
-	}
-
 	.teho-credit-billing {
 		display: flex;
 		flex-direction: column;
@@ -94,12 +77,6 @@
 		font-size: var(--text-md);
 		font-weight: 600;
 		color: var(--color-ink);
-	}
-
-	.teho-credit-detail {
-		margin: 0;
-		font-size: var(--text-sm);
-		color: var(--color-ink-muted);
 	}
 
 	.teho-credit-compact {

@@ -15,8 +15,8 @@
 	<title>Sign up - Redports</title>
 </svelte:head>
 
-<h1>Create your account</h1>
-<p class="lede">Your Red61 sales on your phone: live in the app, with a daily notification.</p>
+<h1>Create an account</h1>
+<p class="lede">Live Red61 reports on your phone, with a daily notification.</p>
 
 <TurnstileWidget {captcha} />
 
@@ -26,7 +26,7 @@
 			{#if form.confirmationResent}
 				Sent another confirmation link to <strong>{form.email}</strong>.
 			{:else}
-				Check <strong>{form.email}</strong> for a confirmation link to finish setting up your account.
+				Check <strong>{form.email}</strong> for a confirmation link to finish signing up.
 			{/if}
 		</p>
 	</div>
@@ -54,7 +54,7 @@
 
 <p class="switch-link">Already have an account? <a href="/login">Log in</a></p>
 <p class="privacy-link">
-	We don't store your sales figures. <a href="/privacy">What we keep</a>
+	Sales figures aren't stored. <a href="/privacy">What is kept</a>
 </p>
 
 <style>

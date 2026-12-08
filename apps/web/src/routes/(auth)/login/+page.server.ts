@@ -40,7 +40,7 @@ export const actions: Actions = {
       }
       if (isEmailNotConfirmedError(error)) {
         return fail(400, {
-          error: "Confirm your email before logging in. Check your inbox for the link we sent when you signed up.",
+          error: "Confirm the email address before logging in. The confirmation link was sent at sign-up.",
           email,
           emailConfirmationRequired: true,
         });
@@ -59,7 +59,7 @@ export const actions: Actions = {
     const next = postAuthPath({ redirectTo });
 
     if (!email) {
-      return fail(400, { error: "Enter your email address.", email, emailConfirmationRequired: true });
+      return fail(400, { error: "Enter an email address.", email, emailConfirmationRequired: true });
     }
 
     const result = await resendSignupConfirmation(
@@ -82,7 +82,7 @@ export const actions: Actions = {
     const next = postAuthPath({ redirectTo: url.searchParams.get("redirectTo") });
 
     if (!email) {
-      return fail(400, { error: "Enter your email address.", email });
+      return fail(400, { error: "Enter an email address.", email });
     }
 
     const { error } = await locals.supabase.auth.signInWithOtp({

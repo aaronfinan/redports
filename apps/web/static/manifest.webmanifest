@@ -2,7 +2,7 @@
   "id": "/dashboard",
   "name": "Redports",
   "short_name": "Redports",
-  "description": "Your Red61 sales on your phone. Connect a Full Sales report once to see live figures whenever you open Redports, with an optional daily update as a notification or on Telegram. Free.",
+  "description": "Your Red61 sales on your phone. Connect a Full Sales report once to see live figures whenever you open Redports, with an optional daily update. Free.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/dashboard",

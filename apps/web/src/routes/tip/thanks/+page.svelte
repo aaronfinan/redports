@@ -22,8 +22,8 @@
 	<main class="thanks-main">
 		<section class="panel thanks-card" aria-labelledby="thanks-title">
 			{#if data.state === 'not_completed'}
-				<h1 id="thanks-title">Your tip didn't go through</h1>
-				<p class="prose">Nothing was charged. You can try again from the tip jar whenever you like.</p>
+				<h1 id="thanks-title">Tip didn't go through</h1>
+				<p class="prose">Nothing was charged. Try again from the tip jar any time.</p>
 			{:else}
 				<span class="thanks-mark" aria-hidden="true">
 					<svg viewBox="0 0 24 24" width="28" height="28">
@@ -40,14 +40,14 @@
 				<h1 id="thanks-title">Thank you!</h1>
 				{#if data.state === 'paid' && amount && data.monthly}
 					<p class="prose">
-						You're tipping <strong>{amount} a month</strong>. It helps keep Redports free. You can change or
-						cancel it any time from Account → Tip jar.
+						Monthly tip of <strong>{amount}</strong> set up. It helps keep Redports free. Change or cancel it any
+						time from Account → Tip jar.
 					</p>
 				{:else if data.state === 'paid' && amount}
-					<p class="prose">Your <strong>{amount}</strong> tip has gone through. It helps keep Redports free.</p>
+					<p class="prose">Tip of <strong>{amount}</strong> received. It helps keep Redports free.</p>
 				{:else if data.state === 'processing'}
 					<p class="prose">
-						Your tip is being processed. Stripe will email your receipt once it's complete.
+						Tip processing. Stripe will email a receipt once it's complete.
 					</p>
 				{:else}
 					<p class="prose">
@@ -56,7 +56,7 @@
 				{/if}
 			{/if}
 
-			<a href="/dashboard" class="btn btn-primary btn-block thanks-action">Back to your reports</a>
+			<a href="/dashboard" class="btn btn-primary btn-block thanks-action">Back to reports</a>
 		</section>
 	</main>
 </div>

@@ -12,7 +12,7 @@
 </svelte:head>
 
 <h1>Choose a new password</h1>
-<p class="lede">Enter a new password for your account.</p>
+<p class="lede">Enter a new password.</p>
 
 {#if form?.error}
 	<div class="callout callout-danger" role="alert">{form.error}</div>

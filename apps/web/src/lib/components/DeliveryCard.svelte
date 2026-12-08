@@ -217,7 +217,7 @@
 					<span class="toggle-title">
 						App notifications <span class="badge badge-neutral">Recommended</span>
 					</span>
-					<span class="toggle-sub">Private: encrypted to your devices. Redports doesn't keep a copy.</span>
+					<span class="toggle-sub">Private: encrypted for each device. Redports doesn't keep a copy.</span>
 				</span>
 				<input class="toggle" type="checkbox" role="switch" name="pushEnabled" bind:checked={pushOn} disabled={paused || saving || finishing} />
 			</label>
@@ -246,8 +246,7 @@
 				<span class="toggle-copy">
 					<span class="toggle-title">Telegram</span>
 					<span class="toggle-sub">
-						Updates are sent through Telegram. Telegram bot chats aren't end-to-end encrypted, so Telegram can read
-						them, and they stay in your chat history until you delete them. Redports doesn't keep a copy.
+						Updates are sent through Telegram. Telegram bot chats aren't end-to-end encrypted, so Telegram can read them, and they stay in the chat history until deleted. Redports doesn't keep a copy.
 					</span>
 				</span>
 				<input class="toggle" type="checkbox" role="switch" name="telegramEnabled" bind:checked={telegramOn} disabled={paused || saving || finishing} />
@@ -257,7 +256,7 @@
 					{#if telegramLinked}
 						<p class="status-line is-ok">
 							<span class="status-dot" aria-hidden="true"></span>
-							Sending to {telegramUsername ? `@${telegramUsername}` : 'your Telegram'}
+							Sending to {telegramUsername ? `@${telegramUsername}` : 'Telegram'}
 						</p>
 					{:else}
 						<p class="status-line is-warning">
@@ -269,7 +268,7 @@
 				</div>
 			{:else if telegramNext}
 				<p class="next-hint">
-					Next: connect Telegram (takes 30 seconds). {setup ? 'Finish setup' : 'Save'} and we'll show you how.
+					Next: connect Telegram (takes 30 seconds). {setup ? 'Finish setup' : 'Save'} to see how.
 				</p>
 			{/if}
 		</fieldset>
@@ -278,8 +277,7 @@
 			<legend class="group-title">Daily update</legend>
 			{#if !hasChannel}
 				<p class="group-hint">
-					Choose app notifications or Telegram to get a daily update. You can still see live figures in the dashboard
-					any time.
+					Choose app notifications or Telegram for a daily update. Live figures are always in the dashboard.
 				</p>
 			{/if}
 
@@ -307,7 +305,7 @@
 						<input type="radio" name="dailyUpdateMode" value="every_day" bind:group={mode} />
 						<span class="mode-copy">
 							<span class="mode-title">Every day</span>
-							<span class="mode-sub">Nothing about your sales is stored.</span>
+							<span class="mode-sub">Nothing about sales is stored.</span>
 						</span>
 					</label>
 					<label class="mode">
@@ -315,8 +313,7 @@
 						<span class="mode-copy">
 							<span class="mode-title">Only when sales change</span>
 							<span class="mode-sub">
-								Redports keeps a scrambled fingerprint of your last update: a one-way code that can only tell whether
-								your next update matches it. It can't be turned back into your figures.
+								Redports keeps a scrambled fingerprint of the last update: a one-way code that can only tell whether the next update matches it. It can't be turned back into figures.
 							</span>
 						</span>
 					</label>
@@ -348,9 +345,9 @@
 {#if setup}
 	<section id="delivery" class="panel delivery delivery-setup" aria-labelledby="delivery-heading">
 		<p class="step-label">Step 2 of 2</p>
-		<h2 id="delivery-heading">How should we send updates?</h2>
+		<h2 id="delivery-heading">Where should updates go?</h2>
 		<p class="delivery-lede">
-			Your report is connected. Choose where its updates go, or leave both off and check the dashboard when you like.
+			Report connected. Choose where its updates go, or leave both off and check the dashboard any time.
 		</p>
 		{@render body()}
 	</section>

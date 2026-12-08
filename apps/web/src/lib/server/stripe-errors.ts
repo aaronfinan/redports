@@ -5,7 +5,7 @@ import { SUPPORT_EMAIL } from "@redports/core";
 export function billingErrorMessage(error: unknown): string {
   if (error instanceof Stripe.errors.StripeError) {
     if (error.code === "resource_missing") {
-      return `We couldn't find your tip details in Stripe. Email ${SUPPORT_EMAIL} and we'll sort it out.`;
+      return `Tip details couldn't be found in Stripe. Email ${SUPPORT_EMAIL} to sort it out.`;
     }
     return "Stripe couldn't complete that just now. Try again in a moment.";
   }

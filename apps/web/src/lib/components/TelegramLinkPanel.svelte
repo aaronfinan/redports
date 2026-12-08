@@ -50,7 +50,7 @@
 			return body;
 		} catch {
 			tone = 'error';
-			message = "You're offline. Try again when you're connected.";
+			message = "Offline. Try again once connected.";
 			return null;
 		}
 	}
@@ -121,7 +121,7 @@
 		<ol class="tg-steps">
 			<li><span class="tg-num" aria-hidden="true">1</span><span>Open the Redports bot in Telegram.</span></li>
 			<li><span class="tg-num" aria-hidden="true">2</span><span>Tap <strong>Start</strong> in the chat.</span></li>
-			<li><span class="tg-num" aria-hidden="true">3</span><span>Come back here. We'll check for you.</span></li>
+			<li><span class="tg-num" aria-hidden="true">3</span><span>Then come back here. The connection is checked automatically.</span></li>
 		</ol>
 		<a class="btn {secondary ? 'btn-secondary' : 'btn-primary'} tg-open" href={url} target="_blank" rel="noreferrer">
 			Open Telegram

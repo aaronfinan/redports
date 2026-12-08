@@ -29,7 +29,7 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 
   const customerId = profile?.stripe_customer_id as string | null | undefined;
   if (!customerId) {
-    error(400, "There's nothing to manage yet. Monthly tips show up here once you've started one.");
+    error(400, "There's nothing to manage yet. Monthly tips show up here once started.");
   }
 
   try {

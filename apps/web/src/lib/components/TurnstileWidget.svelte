@@ -61,7 +61,7 @@
 		<div class="captcha-status" aria-live="polite">
 			{#if captcha.status === 'error'}
 				<div class="callout callout-danger captcha-error" role="alert">
-					<p>We couldn't run the security check. Check your connection and try again.</p>
+					<p>The security check couldn't run. Check the connection and try again.</p>
 					<button class="btn btn-secondary btn-sm" type="button" onclick={retry}>Try again</button>
 				</div>
 			{:else if captcha.waiting}

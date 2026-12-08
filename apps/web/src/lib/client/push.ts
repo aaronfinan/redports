@@ -117,7 +117,7 @@ export async function saveSubscription(subscription: PushSubscription): Promise<
 	try {
 		response = await postJson('/api/push/subscribe', { endpoint: json.endpoint, keys: json.keys });
 	} catch {
-		return { ok: false, error: "You're offline. Try again when you're connected." };
+		return { ok: false, error: "Offline. Try again once connected." };
 	}
 	if (!response.ok) return { ok: false, error: await errorMessage(response, "Couldn't save this device. Try again.") };
 	const body = (await response.json().catch(() => ({}))) as { id?: unknown };
@@ -254,7 +254,7 @@ export async function sendTestNotification(subscriptionId?: string | null): Prom
 	try {
 		response = await postJson('/api/push/test', subscriptionId ? { subscriptionId } : {});
 	} catch {
-		return { ok: false, error: "You're offline. Try again when you're connected." };
+		return { ok: false, error: "Offline. Try again once connected." };
 	}
 	if (response.ok) return { ok: true };
 	return { ok: false, error: await errorMessage(response, "Couldn't send a test. Try again.") };

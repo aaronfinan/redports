@@ -9,11 +9,11 @@
 	<dl class="command-list">
 		<div>
 			<dt>reports</dt>
-			<dd>List your saved reports, or jump straight to it if you only have one.</dd>
+			<dd>List saved reports, or jump straight to the report if there's only one.</dd>
 		</div>
 		<div>
 			<dt>status</dt>
-			<dd>See how many reports you have.</dd>
+			<dd>See how many reports are on the account.</dd>
 		</div>
 		<div>
 			<dt>menu</dt>
@@ -31,15 +31,14 @@
 	<div class="faq">
 		<h3>A report shows "Check failed"</h3>
 		<p class="prose">
-			This usually means the Red61 username or password changed, or the shareable link expired. Delete the
-			report and add it again with the current credentials.
+			This usually means the shareable link username or password changed, or the shareable link expired. Delete the report and add it again with the current details.
 		</p>
 	</div>
 	<div class="faq">
 		<h3>I'm not receiving my daily update</h3>
 		<p class="prose">
 			Open the report and check <strong>Updates</strong>: app notifications or Telegram must be on, daily updates
-			on, and the timezone where you are. Notifications also need to be turned on for this device, and Telegram
+			on, and the time zone correct. Notifications also need to be turned on for this device, and Telegram
 			needs to be connected. If the report is set to <strong>Only when sales change</strong> and nothing sold,
 			there's nothing to send. The app always shows live figures.
 		</p>
@@ -48,15 +47,15 @@
 		<h3>I need to change my Telegram account</h3>
 		<p class="prose">
 			Go to <a href="/dashboard/account#telegram">Account</a> and choose <strong>Disconnect or change account</strong> under
-			Telegram, then connect the new account. Your reports keep their Telegram setting, so updates resume once
-			you reconnect.
+			Telegram, then connect the new account. Reports keep their Telegram setting, so updates resume after
+			reconnecting.
 		</p>
 	</div>
 </section>
 
 <section class="panel">
 	<h2>Still stuck?</h2>
-	<p class="prose">Email <a href="mailto:support@redports.app">support@redports.app</a> and we'll get back to you.</p>
+	<p class="prose">Email <a href="mailto:support@redports.app">support@redports.app</a>.</p>
 </section>
 
 <style>

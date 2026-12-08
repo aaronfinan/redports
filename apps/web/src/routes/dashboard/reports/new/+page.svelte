@@ -50,14 +50,14 @@
 	<a href="/dashboard" class="back-link">← Reports</a>
 	<p class="step-label">Step 1 of 2</p>
 	<h1>Add a report</h1>
-	<p class="page-sub">Connect a Red61 Full Sales report. Next, you'll choose how to get updates.</p>
+	<p class="page-sub">Connect a Red61 Full Sales report. Next, choose how updates arrive.</p>
 </div>
 
 {#if atLimit}
 	<div class="callout callout-warning callout-flow" role="status">
 		<p>{reportLimitMessage(usage.maxReports)}</p>
 		<p class="callout-detail">
-			Redports is free, so each account has a limit. Remove a report you no longer need, or ask us for more room.
+			Redports is free, so each account has a limit. Remove a report that's no longer needed, or get in touch for more room.
 		</p>
 		<a href={moreReportsMailto()} class="btn btn-primary btn-sm">Get in touch</a>
 	</div>
@@ -88,15 +88,15 @@
 		<details class="help">
 			<summary>Where do I find these?</summary>
 			<ol class="tutorial-steps">
-				<li>Log into your Red61 account.</li>
+				<li>Log in to Red61.</li>
 				<li>Click <strong>New Report</strong>.</li>
 				<li>Set Report Type to <strong>Full Sales</strong>.</li>
-				<li>Choose your report criteria (for example, <strong>Active Season</strong>).</li>
+				<li>Choose the report criteria (for example, <strong>Active Season</strong>).</li>
 				<li>Click <strong>Save For Later</strong>.</li>
-				<li>Go to <strong>Saved Reports</strong> and find the report you just saved.</li>
+				<li>Go to <strong>Saved Reports</strong> and find the report just saved.</li>
 				<li>Click <strong>Edit Report</strong> (the pen icon).</li>
 				<li>Go to <strong>Datasource Link</strong>, then click <strong>Generate Shareable Link</strong>.</li>
-				<li>Create a username and password.</li>
+				<li>Create a username and password. These must be different to your Red61 login credentials.</li>
 				<li>Click <strong>Generate</strong>.</li>
 				<li>Paste the new username, password and shareable link here.</li>
 			</ol>
@@ -117,7 +117,7 @@
 				aria-describedby="name-hint name-error"
 				value={form?.values?.name ?? ''}
 			/>
-			<span class="field-hint" id="name-hint">Up to 20 characters. This is what you'll see in notifications.</span>
+			<span class="field-hint" id="name-hint">Up to 20 characters. This is the name shown in notifications.</span>
 			<p class="field-error" id="name-error" role="alert">{errorFor('name')}</p>
 		</div>
 
@@ -147,7 +147,7 @@
 		</div>
 
 		<div class="field">
-			<label class="field-label" for="username">Red61 username</label>
+			<label class="field-label" for="username">Shareable link username</label>
 			<input
 				class="input"
 				id="username"
@@ -165,7 +165,7 @@
 		</div>
 
 		<div class="field">
-			<label class="field-label" for="password">Red61 password</label>
+			<label class="field-label" for="password">Shareable link password</label>
 			<input
 				class="input"
 				id="password"
@@ -176,7 +176,7 @@
 				aria-invalid={fieldError === 'password' ? 'true' : undefined}
 				aria-describedby="password-hint password-error"
 			/>
-			<span class="field-hint" id="password-hint">Stored encrypted. We only use it to fetch your report.</span>
+			<span class="field-hint" id="password-hint">Stored encrypted. Only used to fetch the report.</span>
 			<p class="field-error" id="password-error" role="alert">{errorFor('password')}</p>
 		</div>
 
@@ -187,7 +187,7 @@
 				{submitting ? 'Checking with Red61…' : 'Continue'}
 			</button>
 			<p class="action-note" aria-live="polite">
-				{submitting ? 'This can take a few seconds.' : "We'll fetch the report once to check it works."}
+				{submitting ? 'This can take a few seconds.' : 'The report is fetched once to check it works.'}
 			</p>
 		</div>
 	</form>

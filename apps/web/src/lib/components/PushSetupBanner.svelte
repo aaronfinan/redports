@@ -55,7 +55,7 @@
 				/>
 			</svg>
 			<div class="push-banner-copy">
-				<h2 id="push-banner-title" class="push-banner-title">No device gets your notifications yet</h2>
+				<h2 id="push-banner-title" class="push-banner-title">No device gets notifications yet</h2>
 				<p class="push-banner-text">
 					{reportCount === 1
 						? '1 report sends its daily update as a notification.'

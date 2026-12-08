@@ -24,7 +24,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 export const actions: Actions = {
   default: async ({ request, locals, cookies, platform }) => {
     if (!hasPasswordRecovery(cookies)) {
-      return fail(403, { error: "Open the password reset link from your email before setting a new password." });
+      return fail(403, { error: "Open the password reset link from the email before setting a new password." });
     }
 
     const form = await request.formData();
@@ -32,7 +32,7 @@ export const actions: Actions = {
     const confirmPassword = String(form.get("confirmPassword") ?? "");
 
     if (!password || !confirmPassword) {
-      return fail(400, { error: "Enter and confirm your new password." });
+      return fail(400, { error: "Enter and confirm the new password." });
     }
 
     if (password.length < 8) {

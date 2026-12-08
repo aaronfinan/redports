@@ -68,7 +68,7 @@ export async function handleLiveReportRequest(context: LiveRequestContext): Prom
   if (report.credentials_invalid_at) {
     return respond(409, {
       credentialsInvalid: true,
-      error: "Red61 rejected your password. Re-enter it to resume.",
+      error: "Red61 rejected the password. Re-enter it to resume.",
     });
   }
 
@@ -89,7 +89,7 @@ export async function handleLiveReportRequest(context: LiveRequestContext): Prom
     if (result.reason === "credentials") {
       return respond(409, {
         credentialsInvalid: true,
-        error: "Red61 rejected your password. Re-enter it to resume.",
+        error: "Red61 rejected the password. Re-enter it to resume.",
       });
     }
     return respond(502, {

@@ -43,7 +43,7 @@ export const actions: Actions = {
     const next = postAuthPath({ defaultPath: "/onboarding" });
 
     if (!email) {
-      return fail(400, { error: "Enter your email address.", email });
+      return fail(400, { error: "Enter an email address.", email });
     }
 
     const result = await resendSignupConfirmation(
@@ -66,7 +66,7 @@ export const actions: Actions = {
     const next = postAuthPath({ defaultPath: "/onboarding" });
 
     if (!email) {
-      return fail(400, { error: "Enter your email address.", email });
+      return fail(400, { error: "Enter an email address.", email });
     }
 
     const { error } = await locals.supabase.auth.signInWithOtp({

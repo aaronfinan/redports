@@ -75,7 +75,7 @@ export const actions: Actions = {
   resetPassword: async ({ locals, url, platform }) => {
     const email = locals.user!.email;
     if (!email) {
-      return fail(400, { resetError: "No email address on your account." });
+      return fail(400, { resetError: "No email address on this account." });
     }
 
     // Sent through the service-role client: the person is already signed in

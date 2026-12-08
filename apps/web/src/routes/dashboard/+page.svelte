@@ -79,7 +79,7 @@
 				patch(report.id, { status: 'error', message: 'Signed out. Reload to sign in again.' });
 				return;
 			case 'offline':
-				patch(report.id, { status: 'error', message: "You're offline." });
+				patch(report.id, { status: 'error', message: "Offline." });
 				return;
 			case 'not_found':
 				patch(report.id, { status: 'error', message: 'Report not found.' });
@@ -157,7 +157,7 @@
 <div class="page-head">
 	<div>
 		<h1>Reports</h1>
-		<p class="page-sub">Live figures from Red61 each time you open Redports. Past figures stay on this device.</p>
+		<p class="page-sub">Live figures from Red61 each time Redports opens. Past figures stay on this device.</p>
 	</div>
 	{#if data.reports.length > 0}
 	<div class="head-actions">
@@ -203,7 +203,7 @@
 {#if usage.pausedReportCount > 0}
 	<div class="callout callout-flow" role="status">
 		{usage.pausedReportCount} report{usage.pausedReportCount === 1 ? '' : 's'} paused. Paused reports don't fetch
-		figures or send updates until you activate them.
+		figures or send updates until activated.
 	</div>
 {/if}
 
@@ -217,7 +217,7 @@
 		<ol class="empty-steps">
 			<li>In Red61, make a shareable link for a Full Sales report.</li>
 			<li>Paste the link, username and password into Redports.</li>
-			<li>Pick when you'd like your daily update.</li>
+			<li>Pick a time for the daily update.</li>
 		</ol>
 		<AddReportButton {usage} label="Add your first report" class="empty-cta" />
 		<p class="empty-note">Takes about two minutes. Steps for finding the link are on the next screen.</p>

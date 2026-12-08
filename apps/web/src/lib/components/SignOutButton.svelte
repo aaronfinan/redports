@@ -77,8 +77,8 @@
 					<span class="field-label">Also remove sales history from this device</span>
 					<span class="remove-hint">
 						{removeHistory
-							? 'Figures saved on this device for your reports are deleted. They build up again next time you sign in.'
-							: 'Figures saved on this device stay here, ready for when you sign back in.'}
+							? 'Figures saved on this device are deleted. They build up again at the next sign-in.'
+							: 'Figures saved on this device stay here for the next sign-in.'}
 					</span>
 				</span>
 			</label>

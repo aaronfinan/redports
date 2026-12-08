@@ -29,7 +29,7 @@ describe("fair-use report cap", () => {
   });
 
   it("words the limit message plainly with a support link", () => {
-    expect(reportLimitMessage(10)).toBe("You've reached 10 reports. Need more? Get in touch.");
+    expect(reportLimitMessage(10)).toBe("Limit of 10 reports reached. Need more? Get in touch.");
     expect(moreReportsMailto()).toMatch(/^mailto:support@redports\.app\?subject=/);
   });
 

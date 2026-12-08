@@ -104,13 +104,13 @@
 			});
 			const body = (await response.json().catch(() => null)) as { url?: string; error?: string } | null;
 			if (!response.ok || !body?.url) {
-				error = body?.error ?? "Couldn't reach Stripe. Check your connection and try again.";
+				error = body?.error ?? "Couldn't reach Stripe. Check the connection and try again.";
 				submitting = false;
 				return;
 			}
 			location.assign(body.url);
 		} catch {
-			error = "Couldn't reach Stripe. Check your connection and try again.";
+			error = "Couldn't reach Stripe. Check the connection and try again.";
 			submitting = false;
 		}
 	}
@@ -128,7 +128,7 @@
 <Sheet
 	bind:open
 	title="Enjoying Redports?"
-	description="Redports is free. If it saves you time, you can leave a tip to help keep it running."
+	description="Redports is free. If it saves you time, a tip helps keep it running."
 	busy={submitting}
 	class="tip-sheet"
 	onopen={reset}

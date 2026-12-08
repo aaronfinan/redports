@@ -112,8 +112,7 @@
 		<p class="notify-text notify-muted">Checking this device…</p>
 	{:else if view === 'ios-install'}
 		<p class="notify-text">
-			On iPhone and iPad, notifications work in the Redports app, not in a browser tab. Add it to your Home Screen
-			(in Safari, or Chrome on iOS):
+			On iPhone and iPad, notifications work in the Redports app, not in a browser tab. Add it to the Home Screen (in Safari, or Chrome on iOS):
 		</p>
 		<ol class="notify-steps">
 			<li>
@@ -125,13 +124,12 @@
 			</li>
 			<li><span class="step-num" aria-hidden="true">2</span><span>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</span></li>
 			<li>
-				<span class="step-num" aria-hidden="true">3</span><span>Open Redports from your Home Screen and turn on notifications there.</span>
+				<span class="step-num" aria-hidden="true">3</span><span>Open Redports from the Home Screen and turn on notifications there.</span>
 			</li>
 		</ol>
 	{:else if view === 'unsupported'}
 		<p class="notify-text">
-			This browser can't show notifications. Use Redports on your phone, or in Chrome, Edge, Firefox or Safari on a
-			computer.
+			This browser can't show notifications. Use Redports on a phone, or in Chrome, Edge, Firefox or Safari on a computer.
 		</p>
 	{:else if view === 'denied'}
 		<p class="notify-text">Notifications are blocked for Redports on this device. To turn them back on:</p>
@@ -172,7 +170,7 @@
 		{/if}
 	{:else}
 		{#if !compact}
-			<p class="notify-text">Get your daily update as a notification on this device.</p>
+			<p class="notify-text">Get the daily update as a notification on this device.</p>
 		{/if}
 		<button
 			class="btn {secondary ? 'btn-secondary' : 'btn-primary'} notify-btn"

@@ -24,7 +24,7 @@ export function isAtReportLimit(reportCount: number, limit: number): boolean {
 }
 
 export function reportLimitMessage(limit: number): string {
-  return `You've reached ${limit} reports. Need more? Get in touch.`;
+  return `Limit of ${limit} reports reached. Need more? Get in touch.`;
 }
 
 export function moreReportsMailto(): string {

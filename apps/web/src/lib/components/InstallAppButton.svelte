@@ -54,7 +54,7 @@
 			<img src="/icon-192.png" alt="" width="40" height="40" class="install-banner-icon" />
 			<div class="install-banner-copy">
 				<p class="install-banner-title">Get the Redports app</p>
-				<p class="install-banner-text">Open your reports from your home screen, full screen.</p>
+				<p class="install-banner-text">Open reports from the home screen, full screen.</p>
 			</div>
 			<div class="install-banner-actions">
 				<button class="btn btn-primary btn-sm" type="button" onclick={handleInstall} disabled={busy}>
@@ -85,7 +85,7 @@
 		{#if installState.platform === 'ios'}
 			<ol>
 				<li>
-					Tap <strong>Share</strong> <span class="aside">(the square with an arrow)</span>. If you can't see it, tap
+					Tap <strong>Share</strong> <span class="aside">(the square with an arrow)</span>. If it's not showing, tap
 					<strong>•••</strong> first, then <strong>Share</strong>.
 				</li>
 				<li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>

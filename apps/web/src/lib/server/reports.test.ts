@@ -123,7 +123,7 @@ describe("createReport", () => {
     expect(result).toEqual({
       ok: false,
       limitExceeded: true,
-      error: "You've reached 10 reports. Need more? Get in touch.",
+      error: "Limit of 10 reports reached. Need more? Get in touch.",
     });
     expect(fetchRed61Report).not.toHaveBeenCalled();
     expect(user.calls.some((call) => call.op === "insert")).toBe(false);
@@ -161,7 +161,7 @@ describe("createReport", () => {
     expect(result).toEqual({
       ok: false,
       limitExceeded: true,
-      error: "You've reached 10 reports. Need more? Get in touch.",
+      error: "Limit of 10 reports reached. Need more? Get in touch.",
     });
     expect(admin.calls).toHaveLength(0);
   });

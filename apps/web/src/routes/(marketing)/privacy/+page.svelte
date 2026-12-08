@@ -7,7 +7,7 @@
 	<title>Privacy - Redports</title>
 	<meta
 		name="description"
-		content="What Redports keeps, what it doesn't, and how to remove it. We fetch your Red61 figures fresh each time and don't store them."
+		content="What Redports keeps, what it doesn't, and how to remove it. Your Red61 figures are fresh each time and not stored on Redports servers."
 	/>
 </svelte:head>
 
@@ -16,43 +16,40 @@
 		<h1>Privacy</h1>
 		<p class="privacy-updated">Last updated {updated}</p>
 		<p class="privacy-lead">
-			Redports doesn't store your sales figures. Each time you open the app, or your daily update is due, we fetch them
-			fresh from Red61, send them to you, and discard them.
+			Redports doesn't store your sales figures. Each time you open the app, or your daily update is due, they are fetched fresh from Red61, sent to you, and discarded.
 		</p>
 		<p class="privacy-note">
-			That means our servers do read your figures for the few seconds it takes to fetch and send them. They just don't
-			keep them.
+			That means Redports servers do read your figures for the few seconds it takes to fetch and send them. They just don't keep them.
 		</p>
 	</header>
 
 	<nav class="privacy-toc" aria-label="On this page">
 		<ul role="list">
-			<li><a href="#what-we-keep">What we keep</a></li>
-			<li><a href="#what-we-dont">What we don't keep</a></li>
+			<li><a href="#what-we-keep">What is kept</a></li>
+			<li><a href="#what-we-dont">What isn't</a></li>
 			<li><a href="#notifications">Notifications and lock screens</a></li>
 			<li><a href="#telegram">Telegram</a></li>
-			<li><a href="#device">History on your device</a></li>
+			<li><a href="#device">History on the device</a></li>
 			<li><a href="#backups">Backups and logs</a></li>
-			<li><a href="#others">Other services we use</a></li>
-			<li><a href="#your-choices">Removing your data</a></li>
+			<li><a href="#others">Other services used</a></li>
+			<li><a href="#your-choices">Removing data</a></li>
 		</ul>
 	</nav>
 
 	<section id="what-we-keep" class="privacy-section" aria-labelledby="what-we-keep-title">
-		<h2 id="what-we-keep-title">What we keep</h2>
+		<h2 id="what-we-keep-title">What is kept</h2>
 		<dl class="keep-list">
 			<div>
-				<dt>Your account</dt>
+				<dt>Account</dt>
 				<dd>
-					Your email address.{#if page.data.tipsEnabled}
-						If you tip: your Stripe customer ID, tip amounts and dates, and whether a monthly tip is active.{/if}
+					Email address.{#if page.data.tipsEnabled}
+						Tips: Stripe customer ID, tip amounts and dates, and whether a monthly tip is active.{/if}
 				</dd>
 			</div>
 			<div>
 				<dt>Each report's connection</dt>
 				<dd>
-					Its name, the Red61 shareable link, your Red61 username and your Red61 password. The password is encrypted, and the
-					key to decrypt it is held separately from the database.
+					Its name, the Red61 shareable link, the shareable links custom username and password. The password is encrypted, and the key to decrypt it is held separately from the database.
 				</dd>
 			</div>
 			<div>
@@ -62,49 +59,42 @@
 			<div>
 				<dt>Scheduling</dt>
 				<dd>
-					When each report was last checked and last sent, your daily time and time zone, where updates go, and the last
-					Red61 error, if any. Red61's error text contains no figures.
+					When each report was last checked and last sent, the daily send time and time zone, where updates go, and the last Red61 error, if any. Red61's error text contains no figures.
 				</dd>
 			</div>
 			<div>
 				<dt>"Only when sales change" reports</dt>
 				<dd>
-					A fingerprint of the figures we last sent: a scrambled code made with a secret key. It can't be turned back
-					into figures. It only tells us whether anything changed, so we know whether to send. "Every day" reports store
-					nothing like this. Reports created before December 2026 start on "Only when sales change"; switch a report to
-					"Every day" on its page, under Updates, and its fingerprint is deleted.
+					A fingerprint of the figures last sent: a scrambled code made with a secret key. It can't be turned back into figures. It only shows whether anything changed, so Redports knows whether to send. "Every day" reports store nothing like this. Reports created before December 2026 start on "Only when sales change"; switch a report to "Every day" on its page, under Updates, and its fingerprint is deleted.
 				</dd>
 			</div>
 			<div>
 				<dt>Notification devices</dt>
 				<dd>
-					For each phone or computer with notifications on: the address its browser gives us for sending
-					notifications, its encryption keys, a label like "iPhone · Safari", and the sign-in it belongs to, so
-					notifications stop when you log out.
+					For each phone or computer with notifications on: the address its browser provides for sending notifications, its encryption keys, a label like "iPhone · Safari", and the sign-in it belongs to, so notifications stop on log out.
 				</dd>
 			</div>
 			<div>
-				<dt>Telegram, if you link it</dt>
-				<dd>Your Telegram chat ID, user ID and username.</dd>
+				<dt>Telegram, if linked</dt>
+				<dd>Telegram chat ID, user ID and username.</dd>
 			</div>
 			<div>
 				<dt>A message log</dt>
 				<dd>
-					That a message was sent or received, when, and on which channel. No figures, and not the text you type to the
-					bot.
+					That a message was sent or received, when, and on which channel. No figures, and not the text typed to the bot.
 				</dd>
 			</div>
 		</dl>
 	</section>
 
 	<section id="what-we-dont" class="privacy-section" aria-labelledby="what-we-dont-title">
-		<h2 id="what-we-dont-title">What we don't keep</h2>
+		<h2 id="what-we-dont-title">What isn't kept</h2>
 		<ul class="plain-list">
 			<li>Ticket counts, gross amounts or per-performance breakdowns, on any server, for any channel.</li>
-			<li>The text of notifications or Telegram messages we send you.</li>
-			<li>Anything you type to the Telegram bot.</li>
+			<li>The text of notifications or Telegram messages sent.</li>
+			<li>Anything typed to the Telegram bot.</li>
 			{#if page.data.tipsEnabled}
-				<li>Your card details. Stripe handles those; we never see them.</li>
+				<li>Card details. Stripe handles those; Redports never sees them.</li>
 			{/if}
 		</ul>
 	</section>
@@ -112,59 +102,51 @@
 	<section id="notifications" class="privacy-section" aria-labelledby="notifications-title">
 		<h2 id="notifications-title">Notifications and lock screens</h2>
 		<p>
-			By default, your daily notification shows tickets sold and the gross amount, and it can appear on your lock
+			By default, the daily notification shows tickets sold and the gross amount, and it can appear on the lock
 			screen. To hide either or both, go to <strong>Account → Notifications → What notifications show</strong>. Hidden
-			figures still reach the app on your device, so your history stays complete. The same setting applies to
-			Telegram messages.
+			figures still reach the app on the device, so history stays complete. The same setting applies to Telegram
+			messages.
 		</p>
 		<p>
-			Notifications are encrypted for your device before they leave our servers. Apple, Google or Mozilla deliver them
-			but can't read them.
+			Notifications are encrypted for each device before they leave Redports servers. Apple, Google or Mozilla deliver them but can't read them.
 		</p>
 	</section>
 
 	<section id="telegram" class="privacy-section" aria-labelledby="telegram-title">
 		<h2 id="telegram-title">Telegram</h2>
 		<p>
-			Telegram is optional and chosen per report. Bot chats aren't end-to-end encrypted, so Telegram can read them, and
-			Telegram keeps its own copy of every message in your chat history until you delete it. Redports doesn't keep a
-			copy.
+			Telegram is optional and chosen per report. Bot chats aren't end-to-end encrypted, so Telegram can read them, and Telegram keeps its own copy of every message in the chat history until it's deleted. Redports doesn't keep a copy.
 		</p>
 	</section>
 
 	<section id="device" class="privacy-section" aria-labelledby="device-title">
-		<h2 id="device-title">History on your device</h2>
+		<h2 id="device-title">History on the device</h2>
 		<p>
-			The app saves history on your phone or computer, not on our servers: the latest 30 full breakdowns for each
-			report, and daily totals for up to 3 years. Anyone who can use your device while you're signed in can see it.
+			The app saves history on the phone or computer, not on Redports servers: the latest 30 full breakdowns for each report, and daily totals for up to 3 years. Anyone who can use the device while signed in can see it.
 		</p>
 		<p>To remove it:</p>
 		<ul class="plain-list">
-			<li>When you log out, tick <strong>Also remove sales history from this device</strong>.</li>
+			<li>To clear it, tick <strong>Also remove sales history from this device</strong> when logging out.</li>
 			<li>Deleting a report removes its history from the device you delete it on.</li>
 			<li>Removing the app, or clearing this site's data in your browser settings, deletes it all.</li>
 		</ul>
 		<p>
-			If someone else used Redports on the same device, the app offers to remove their history when you sign in.
+			If someone else used Redports on the same device, the app offers to remove their history at the next sign-in.
 		</p>
 	</section>
 
 	<section id="backups" class="privacy-section" aria-labelledby="backups-title">
 		<h2 id="backups-title">Backups and logs</h2>
 		<p>
-			Our database is hosted by Supabase. Its daily backups are kept for 7 days, and point-in-time recovery data, where
-			it's switched on, for its retention period. Deleted data stays in those copies until they expire. Before December
-			2026, Redports kept the latest copy of each report and the text of the messages it sent. We've deleted that, and
-			the last backups holding it expire on their own schedule.
+			The Redports database is hosted by Supabase. Its daily backups are kept for 7 days, and point-in-time recovery data, where it's switched on, for its retention period. Deleted data stays in those copies until they expire. Before December 2026, Redports kept the latest copy of each report and the text of the messages it sent. That has been deleted, and the last backups holding it expire on their own schedule.
 		</p>
 		<p>
-			Supabase and Cloudflare keep server logs for a limited time (days, not months) to keep the service running and
-			secure. We write no figures, passwords or message text to them.
+			Supabase and Cloudflare keep server logs for a limited time (days, not months) to keep the service running and secure. No figures, passwords or message text are written to them.
 		</p>
 	</section>
 
 	<section id="others" class="privacy-section" aria-labelledby="others-title">
-		<h2 id="others-title">Other services we use</h2>
+		<h2 id="others-title">Other services used</h2>
 		<dl class="keep-list">
 			<div>
 				<dt>Supabase</dt>
@@ -173,35 +155,33 @@
 			<div>
 				<dt>Cloudflare</dt>
 				<dd>
-					Runs the app and the daily sends, sends our sign-in and password-reset emails (Cloudflare Email Service), and
-					checks sign-up and reset forms for bots (Turnstile).
+					Runs the app and the daily sends, sends sign-in and password-reset emails (Cloudflare Email Service), and checks sign-up and reset forms for bots (Turnstile).
 				</dd>
 			</div>
 			{#if page.data.tipsEnabled}
 			<div>
 				<dt>Stripe</dt>
 				<dd>
-					Takes tips. Stripe holds your payment details and the records it needs for tax and accounting. We keep the
-					amounts and dates.
+					Takes tips. Stripe holds payment details and the records it needs for tax and accounting. Redports keeps the amounts and dates.
 				</dd>
 			</div>
 			{/if}
 			<div>
 				<dt>Red61</dt>
-				<dd>Where your figures come from. We sign in with the details you give us, only to fetch your report.</dd>
+				<dd>Where the figures come from. Redports signs in with the shareable link's login details, only to fetch the report.</dd>
 			</div>
 		</dl>
 	</section>
 
 	<section id="your-choices" class="privacy-section" aria-labelledby="your-choices-title">
-		<h2 id="your-choices-title">Removing your data</h2>
+		<h2 id="your-choices-title">Removing data</h2>
 		<ul class="plain-list">
-			<li>Delete a report from its page: its link and Red61 login are deleted with it.</li>
+			<li>Delete a report from its page: its link and login details are deleted with it.</li>
 			<li>Disconnect Telegram in Account → Telegram. Then delete the chat in Telegram to remove Telegram's copy.</li>
 			<li>Remove a device from Account → Notifications → Devices.</li>
 			<li>
-				To delete your account, email <a href="mailto:support@redports.app">support@redports.app</a>.{#if page.data.tipsEnabled}
-					Our tip records stay for accounting, but no longer linked to you.{/if}
+				To delete an account, email <a href="mailto:support@redports.app">support@redports.app</a>.{#if page.data.tipsEnabled}
+					Tip records stay for accounting, but are no longer linked to the account.{/if}
 			</li>
 		</ul>
 		<p>

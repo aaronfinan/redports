@@ -61,7 +61,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
   if (tip.interval === "monthly") {
     const summary = await loadTipSummary(locals.supabase, userId, { historyLimit: 1 });
     if (summary.activeMonthly) {
-      return fail(409, "You already tip monthly. Thank you! You can change it from Account → Tip jar.");
+      return fail(409, "A monthly tip is already active. Thank you! Change it from Account → Tip jar.");
     }
   }
 

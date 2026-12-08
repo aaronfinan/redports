@@ -11,26 +11,26 @@
 	const notFound = $derived(page.status === 404);
 	const signedIn = $derived(inApp || Boolean((page.data as { isAuthenticated?: boolean }).isAuthenticated));
 	const home = $derived(signedIn ? '/dashboard' : '/');
-	const homeLabel = $derived(signedIn ? 'Go to your reports' : 'Go to the home page');
+	const homeLabel = $derived(signedIn ? 'Go to reports' : 'Go to the home page');
 	const requestId = $derived(page.error?.requestId);
 	const onReport = $derived(/^\/dashboard\/reports\/(?!new$)[^/]+$/.test(page.url.pathname));
 	const offline = $derived(typeof navigator !== 'undefined' && navigator.onLine === false);
 
 	const title = $derived.by(() => {
 		if (notFound) return onReport ? "This report doesn't exist" : "This page doesn't exist";
-		if (offline) return "You're offline";
+		if (offline) return "Offline";
 		return onReport ? "Couldn't open this report" : 'Something went wrong';
 	});
 
 	const text = $derived.by(() => {
 		if (notFound) {
 			return onReport
-				? 'It may have been deleted, or the link belongs to another account. Your reports are on the Reports tab.'
+				? 'It may have been deleted, or the link belongs to another account. All reports are on the Reports tab.'
 				: 'The link may be old, or the page has moved.';
 		}
 		if (offline) return 'Connect to the internet, then try again.';
 		if (inApp) {
-			return 'Redports couldn’t load this screen. Your reports and settings are safe. Try again in a moment.';
+			return 'Redports couldn’t load this screen. Reports and settings are safe. Try again in a moment.';
 		}
 		return page.error?.message ?? 'Something went wrong. Try again in a moment.';
 	});

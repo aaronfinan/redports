@@ -7,7 +7,7 @@
 export const CAPTCHA_FIELD = "captchaToken";
 
 export const CAPTCHA_ERROR_MESSAGE =
-  "We couldn't complete the security check. Wait a moment, then try again.";
+  "The security check couldn't complete. Wait a moment, then try again.";
 
 /** The token from a submitted form, or undefined when CAPTCHA is off (no widget rendered). */
 export function captchaTokenFrom(form: FormData): string | undefined {

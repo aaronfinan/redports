@@ -20,7 +20,7 @@
 
 	<main class="welcome-body" id="main">
 		<h1>Welcome to Redports</h1>
-		<p class="lede">Your Red61 sales on your phone: live in the app, with a daily notification.</p>
+		<p class="lede">Live Red61 reports on your phone, with a daily notification.</p>
 
 		<ol class="welcome-steps">
 			<li>
@@ -28,11 +28,10 @@
 				<div class="step-copy">
 					<h2>Install Redports on your phone</h2>
 					{#if inApp}
-						<p class="step-done"><span class="done-dot" aria-hidden="true"></span>You're using the app. Nice.</p>
+						<p class="step-done"><span class="done-dot" aria-hidden="true"></span>Already using the app. Nice.</p>
 					{:else}
 						<p>
-							It opens from your home screen like any app, keeps your sales history on the phone, and on iPhone it's
-							what makes notifications possible.
+							It opens from the home screen like any app, keeps sales history on the phone, and on iPhone it's what makes notifications possible.
 						</p>
 						<div class="step-action">
 							<InstallAppButton />
@@ -46,8 +45,7 @@
 				<div class="step-copy">
 					<h2>Add your first report</h2>
 					<p>
-						Paste your Red61 shareable link and login. You'll choose how to get updates when you add a report: app
-						notifications, Telegram, or just the dashboard.
+						Paste the Red61 shareable link and its login details. Then choose how updates arrive: app notifications, Telegram, or just the dashboard.
 					</p>
 				</div>
 			</li>

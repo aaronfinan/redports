@@ -187,11 +187,11 @@
 				return;
 			case 'signed_out':
 				status = 'error';
-				errorMessage = "You've been signed out. Reload the page to sign in again.";
+				errorMessage = "Signed out. Reload the page to sign in again.";
 				return;
 			case 'offline':
 				status = 'error';
-				errorMessage = "You're offline.";
+				errorMessage = "Offline.";
 				return;
 			case 'not_found':
 				status = 'error';
@@ -281,7 +281,7 @@
 {#if isPaused}
 	<div class="callout callout-warning callout-flow paused-callout" role="status">
 		<p>
-			<strong>Paused.</strong> No figures, daily updates or Telegram messages until you activate it.
+			<strong>Paused.</strong> No figures, daily updates or Telegram messages until activated.
 		</p>
 		<form
 			method="POST"
@@ -304,11 +304,11 @@
 {#if credentialsInvalid}
 	<div class="callout callout-danger callout-flow paused-callout" role="alert">
 		<p>
-			<strong>Red61 rejected your password.</strong> Redports has stopped fetching this report so your Red61
-			account doesn't get locked. Re-enter the password to resume.
+			<strong>Red61 rejected the shareable link password.</strong> Redports has stopped fetching this report so
+			the login doesn't get locked. Re-enter the password to resume.
 		</p>
 		<button id="red61-password" class="btn btn-primary btn-sm" type="button" onclick={() => (passwordOpen = true)}>
-			Re-enter Red61 password
+			Re-enter shareable link password
 		</button>
 	</div>
 {/if}
@@ -441,7 +441,7 @@
 			{:else if status === 'loading' || !localReady}
 				<p class="prose">Fetching from Red61…</p>
 			{:else if credentialsInvalid}
-				<p class="prose">Re-enter the Red61 password above to see this report's sessions.</p>
+				<p class="prose">Re-enter the shareable link password above to see this report's sessions.</p>
 			{:else if status === 'error' || status === 'waiting'}
 				<p class="prose">
 					{status === 'waiting'
@@ -506,7 +506,7 @@
 			<p class="history-note">This browser can't save history (private browsing may be on).</p>
 		{:else if daily.length === 0}
 			<p class="history-note">
-				History builds up on this device each time you open Redports or get a daily update.
+				History builds up on this device with each visit and each daily update.
 			</p>
 		{:else}
 			<ul class="day-list" role="list">
@@ -519,7 +519,7 @@
 				{/each}
 			</ul>
 			<p class="history-note">
-				{daily.length} day{daily.length === 1 ? '' : 's'} saved. Redports doesn't keep your figures, so this history
+				{daily.length} day{daily.length === 1 ? '' : 's'} saved. Redports doesn't keep figures, so this history
 				lives only here.
 			</p>
 		{/if}
@@ -568,7 +568,7 @@
 				<p class="action-label">{isPaused ? 'Activate report' : 'Pause report'}</p>
 				<p class="action-hint">
 					{#if isPaused}
-						Fetch figures again. Daily updates stay off until you turn them on.
+						Fetch figures again. Daily updates stay off until turned on.
 					{:else}
 						Stop fetching figures and sending daily updates, without deleting it.
 					{/if}
@@ -627,8 +627,8 @@
 
 <Sheet
 	bind:open={passwordOpen}
-	title="Re-enter Red61 password"
-	description="We'll check it with Red61 once, then save it encrypted. Use the password for the Red61 login below."
+	title="Re-enter shareable link password"
+	description="Checked with Red61 once, then saved encrypted. Use the password for the shareable link username below."
 	busy={savingPassword}
 >
 	<form
@@ -660,9 +660,9 @@
 			};
 		}}
 	>
-		<p class="password-user">Red61 username: <strong>{report.red61_username}</strong></p>
+		<p class="password-user">Shareable link username: <strong>{report.red61_username}</strong></p>
 		<div class="field">
-			<label class="field-label" for="red61-password-input">Red61 password</label>
+			<label class="field-label" for="red61-password-input">Shareable link password</label>
 			<input
 				class="input"
 				id="red61-password-input"

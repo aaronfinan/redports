@@ -218,7 +218,7 @@ export async function handlePushTest(context: PushRouteContext & { queue: PushQu
   let devices = admin.from("push_subscriptions").select("id").eq("user_id", pre.userId);
   if (requested) devices = devices.eq("id", requested);
   const { data: rows, error: devicesError } = await devices.limit(1);
-  if (devicesError) return json(502, { error: "Couldn't check your devices. Try again." });
+  if (devicesError) return json(502, { error: "Couldn't check devices. Try again." });
   if (!rows || rows.length === 0) {
     return json(409, { error: "Turn on notifications on this device first." });
   }

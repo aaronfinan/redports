@@ -86,8 +86,7 @@
 
 	{#if form?.resetEmailSent}
 		<div class="callout callout-success" role="status">
-			Sent a password reset link to <strong>{form.email}</strong>. Check your inbox and follow the link to choose
-			a new password.
+			Sent a password reset link to <strong>{form.email}</strong>. Follow the link to choose a new password.
 		</div>
 	{/if}
 
@@ -124,8 +123,7 @@
 
 	<h3 class="sub-heading">What notifications show</h3>
 	<p class="sub-hint">
-		Notifications can appear on your lock screen. Hidden figures still reach the app, so your history on this device
-		stays complete. This also applies to Telegram messages.
+		Notifications can appear on the lock screen. Hidden figures still reach the app, so history on this device stays complete. This also applies to Telegram messages.
 	</p>
 	<form
 		method="POST"
@@ -184,7 +182,7 @@
 	<h3 class="sub-heading">Devices</h3>
 	{#if data.devices.length === 0}
 		<p class="sub-hint">
-			No devices yet. Turn on notifications above on each phone or computer where you want daily updates.
+			No devices yet. Turn on notifications above on each phone or computer that should get daily updates.
 		</p>
 	{:else}
 		<ul class="device-list" role="list">
@@ -236,8 +234,7 @@
 			{/each}
 		</ul>
 		<p class="sub-hint">
-			“Last notification” means the push service accepted it. A device stops getting notifications when you log
-			out on it, and all devices stop when your password changes; open Redports on them to turn notifications back on.
+			“Last notification” means the push service accepted it. A device stops getting notifications on log out, and all devices stop when the password changes; open Redports on them to turn notifications back on.
 		</p>
 	{/if}
 	<p class="inline-status" class:is-error={Boolean(form?.deviceError)} aria-live="polite">
@@ -256,8 +253,8 @@
 		{#if showConfirm}
 			<p class="sub-hint">
 				Updates will stop going to
-				{data.telegramUsername ? `@${data.telegramUsername}` : 'your Telegram account'}. Reports keep their Telegram
-				setting, so connecting again (with any Telegram account) picks up where you left off.
+				{data.telegramUsername ? `@${data.telegramUsername}` : 'this Telegram account'}. Reports keep their Telegram
+				setting, so connecting again (with any Telegram account) picks up where it left off.
 			</p>
 			<div class="confirm-actions">
 				<form
@@ -289,7 +286,7 @@
 				{#if data.telegramReportCount > 0}
 					{data.telegramReportCount} report{data.telegramReportCount === 1 ? '' : 's'} send{data.telegramReportCount === 1
 						? 's'
-						: ''} updates here, and you can ask the bot for them any time.
+						: ''} updates here, and the bot can send them on request any time.
 				{:else}
 					No reports use Telegram yet. Turn it on in a report's Updates settings.
 				{/if}
@@ -309,8 +306,7 @@
 			</p>
 		{/if}
 		<p class="sub-hint">
-			Optional. Telegram bot chats aren't end-to-end encrypted, so Telegram can read them, and they stay in your chat
-			history until you delete them. Redports doesn't keep a copy.
+			Optional. Telegram bot chats aren't end-to-end encrypted, so Telegram can read them, and they stay in the chat history until deleted. Redports doesn't keep a copy.
 		</p>
 		<TelegramLinkPanel onlinked={telegramLinkedNow} />
 	{/if}
@@ -322,11 +318,11 @@
 
 	{#if monthly}
 		<p class="tip-lead">
-			You tip <strong>{tipLabel(monthly.amount, monthly.currency)} a month</strong>. Thank you!
+			Monthly tip: <strong>{tipLabel(monthly.amount, monthly.currency)}</strong>. Thank you!
 		</p>
 		{#if monthly.status === 'past_due'}
 			<div class="callout callout-warning" role="status">
-				<p>Your last monthly tip didn't go through. You can update your card from Manage.</p>
+				<p>The last monthly tip didn't go through. Update the card from Manage.</p>
 			</div>
 		{:else if monthly.cancel_at_period_end}
 			<p class="tip-meta">Ends on {formatDate(monthly.current_period_end)}. No more tips after that.</p>
@@ -337,10 +333,10 @@
 			<a href="/api/billing-portal" class="btn btn-secondary" data-sveltekit-reload>Manage</a>
 			<button class="btn btn-ghost" type="button" onclick={() => tipJar?.open()}>Leave a one-off tip</button>
 		</div>
-		<p class="tip-hint">Manage opens Stripe, where you can change your card or cancel.</p>
+		<p class="tip-hint">Manage opens Stripe, to change the card or cancel.</p>
 	{:else}
 		<p class="tip-lead">
-			Redports is free. If it saves you time, you can leave a tip to help keep it running.
+			Redports is free. If it saves you time, a tip helps keep it running.
 		</p>
 		<div class="tip-actions">
 			{#if tipJar}
@@ -350,7 +346,7 @@
 	{/if}
 
 	{#if data.tips.history.length > 0}
-		<h3 class="tip-history-heading">Your tips</h3>
+		<h3 class="tip-history-heading">Tip history</h3>
 		<ul class="tip-history" role="list">
 			{#each data.tips.history as tip (tip.id)}
 				<li>
@@ -374,10 +370,10 @@
 		{/if}
 	</p>
 	{#if installState.available}
-		<p class="sub-hint">Install Redports to open it from your home screen and keep history on this device.</p>
+		<p class="sub-hint">Install Redports to open it from the home screen and keep history on this device.</p>
 		<div class="app-install"><InstallAppButton /></div>
 	{:else if installState.standalone}
-		<p class="sub-hint">You're using the installed app.</p>
+		<p class="sub-hint">Using the installed app.</p>
 	{/if}
 	{#if data.isAdmin}
 		<nav class="admin-links" aria-label="Admin">
@@ -391,8 +387,8 @@
 <section class="panel section-block">
 	<h2>About Redports</h2>
 	<p class="about-privacy">
-		Redports doesn't store your sales figures.
-		<a href="/privacy">Read what we keep and how to remove it</a>
+		Redports doesn't store sales figures.
+		<a href="/privacy">Read what is kept and how to remove it</a>
 	</p>
 	<TehoProductCredit variant="billing" />
 </section>

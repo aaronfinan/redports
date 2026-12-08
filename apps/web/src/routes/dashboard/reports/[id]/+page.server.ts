@@ -81,7 +81,7 @@ export const actions: Actions = {
   reenterPassword: async ({ request, params, locals, platform }) => {
     const form = await request.formData();
     const password = String(form.get("password") ?? "");
-    if (!password) return fail(400, { passwordError: "Enter your Red61 password." });
+    if (!password) return fail(400, { passwordError: "Enter the shareable link password." });
     if (password.length > 512) return fail(400, { passwordError: "That password is too long." });
 
     const env = requireEnv(platform, ["CRED_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);

@@ -23,7 +23,7 @@
 <a
 	href="/dashboard/reports/new"
 	class="btn {atLimit ? 'btn-secondary' : 'btn-primary'} {block ? 'btn-block' : ''} {className}"
-	title={atLimit ? `You've reached ${usage.maxReports} reports.` : undefined}
+	title={atLimit ? `Limit of ${usage.maxReports} reports reached.` : undefined}
 >
 	{label}
 </a>

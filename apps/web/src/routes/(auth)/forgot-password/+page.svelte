@@ -14,14 +14,13 @@
 	<title>Forgot password - Redports</title>
 </svelte:head>
 
-<h1>Reset your password</h1>
-<p class="lede">Enter your email and we'll send you a link to choose a new password.</p>
+<h1>Reset password</h1>
+<p class="lede">Enter an email address to get a link for choosing a new password.</p>
 
 {#if form?.resetEmailSent}
 	<div class="callout callout-success" role="status">
 		<p>
-			If an account exists for <strong>{form.email}</strong>, you'll receive a reset link shortly. Check your
-			inbox and spam folder.
+			If an account exists for <strong>{form.email}</strong>, a reset link is on its way. Check the inbox and spam folder.
 		</p>
 	</div>
 {:else}

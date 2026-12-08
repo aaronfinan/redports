@@ -20,7 +20,7 @@
 </svelte:head>
 
 <h1>Welcome back</h1>
-<p class="lede">Log in with your password or a one-time email link.</p>
+<p class="lede">Log in with a password or a one-time email link.</p>
 
 <TurnstileWidget {captcha} />
 

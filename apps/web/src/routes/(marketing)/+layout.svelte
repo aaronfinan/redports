@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import BrandWordmark from '$lib/components/BrandWordmark.svelte';
-	import TehoProductCredit from '$lib/components/TehoProductCredit.svelte';
 	import { PUBLIC_REPO_URL } from '$lib/constants/github';
 	import type { LayoutData } from './$types';
 
@@ -72,14 +71,13 @@
 	<footer class="site-footer">
 		<div class="container site-footer-inner">
 			<div class="footer-primary cluster">
-				<p class="footer-copy">© {new Date().getFullYear()} Redports. Red61 sales reports on your phone.</p>
+				<p class="footer-copy">© {new Date().getFullYear()} Redports. Live Red61 reports on your phone.</p>
 				<div class="cluster footer-links">
 					<a href="/privacy">Privacy</a>
 					<a href="mailto:support@redports.app">Support</a>
 					<a href={PUBLIC_REPO_URL} rel="noopener">GitHub</a>
 				</div>
 			</div>
-			<TehoProductCredit variant="footer" />
 		</div>
 	</footer>
 </div>
