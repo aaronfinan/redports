@@ -1,0 +1,65 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "redports-ingest",
+  "account_id": "4c6f06263e5c7ccf3ace24385bc0962c",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  // Every 15 minutes: each report still sends at most once per local day,
+  // at the time and timezone the user chose (claim_daily_check guarantees
+  // it). Daily updates are once a day so nobody gets a stream of
+  // notifications; the dashboard fetches live figures on demand.
+  // Once a day (09:41 UTC): the missed-sends health check and a sweep of
+  // push subscriptions whose sign-in session has ended. Keep the second
+  // expression in sync with HEALTH_CHECK_CRON in src/index.ts.
+  "triggers": {
+    "crons": ["*/15 * * * *", "41 9 * * *"]
+  },
+  "queues": {
+    "producers": [
+      { "queue": "redports-report-checks", "binding": "REPORT_QUEUE" }
+    ],
+    "consumers": [
+      {
+        "queue": "redports-report-checks",
+        "max_batch_size": 5,
+        "max_batch_timeout": 30,
+        "max_retries": 3,
+        "dead_letter_queue": "redports-report-checks-dlq"
+      },
+      {
+        "queue": "redports-broadcasts",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 3,
+        "dead_letter_queue": "redports-broadcasts-dlq"
+      },
+      {
+        // "Send test" and report-added messages from the web app. Only this
+        // Worker holds VAPID_PRIVATE_KEY.
+        "queue": "redports-push-sends",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "redports-push-sends-dlq"
+      },
+      // Dead-letter queues: logged as {"alert":"dlq_messages",...} and acked.
+      { "queue": "redports-report-checks-dlq", "max_batch_size": 50, "max_batch_timeout": 60 },
+      { "queue": "redports-broadcasts-dlq", "max_batch_size": 50, "max_batch_timeout": 60 },
+      { "queue": "redports-push-sends-dlq", "max_batch_size": 50, "max_batch_timeout": 60 }
+    ]
+  },
+  // Secrets (set with `wrangler secret put <NAME> --config wrangler.jsonc`, or in .dev.vars locally):
+  //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+  //   TELEGRAM_BOT_TOKEN, CRED_ENCRYPTION_KEY
+  //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (node scripts/generate-vapid-keys.mjs)
+  //   FINGERPRINT_KEY (openssl rand -base64 32)
+  //   During a VAPID key rotation only: VAPID_PREVIOUS_PUBLIC_KEY, VAPID_PREVIOUS_PRIVATE_KEY
+  // VAPID_PUBLIC_KEY must equal apps/web's build-time PUBLIC_VAPID_PUBLIC_KEY.
+  "vars": {
+    "SITE_URL": "https://redports.app"
+  }
+}

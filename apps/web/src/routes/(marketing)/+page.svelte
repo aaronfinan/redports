@@ -1,0 +1,333 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import PhonePreview from '$lib/components/marketing/PhonePreview.svelte';
+	import { DEFAULT_REPORT_LIMIT, moreReportsMailto } from '@redports/core';
+
+	const steps = [
+		{
+			title: 'Connect your Red61 report',
+			body: 'Add the shareable link and login for your Full Sales report. We check it right away, so you know it works before you save it.'
+		},
+		{
+			title: 'Choose where updates go',
+			body: 'A notification on your phone, a Telegram message, both, or neither. Pick a time, and whether you hear every day or only when sales change.'
+		},
+		{
+			title: 'Open the app any time',
+			body: 'Every time you open Redports it fetches fresh figures from Red61, with totals and every performance.'
+		}
+	];
+</script>
+
+<svelte:head>
+	<title>Redports - Red61 sales on your phone</title>
+	<meta
+		name="description"
+		content="See your Red61 sales live in the Redports app, with a daily notification at a time you choose. Telegram optional. {page.data.tipsEnabled ? 'Free, with a tip jar.' : 'Free.'}"
+	/>
+</svelte:head>
+
+<section class="hero">
+	<div class="container hero-grid">
+		<div class="hero-copy">
+			<h1>Your Red61 sales, on your phone.</h1>
+			<p class="hero-sub prose">
+				Live figures from your Red61 Full Sales report every time you open the app, and a daily notification at a
+				time you choose.
+			</p>
+			<p class="hero-platforms">Installs as an app on iPhone, Android and computers. Telegram optional.</p>
+			<div class="cluster hero-actions">
+				<a href="/signup" class="btn btn-primary">Get started</a>
+				<a href="#how-it-works" class="btn btn-secondary">How it works</a>
+			</div>
+			<p class="hero-note">{page.data.tipsEnabled ? 'Free, with a tip jar.' : 'Free.'} No card needed.</p>
+		</div>
+		<div class="hero-visual">
+			<PhonePreview />
+		</div>
+	</div>
+</section>
+
+<section id="how-it-works" class="section">
+	<div class="container">
+		<h2>Set up once, check whenever</h2>
+		<ol class="steps">
+			{#each steps as step, index (step.title)}
+				<li class="step">
+					<span class="step-number">{index + 1}</span>
+					<div>
+						<h3>{step.title}</h3>
+						<p class="prose">{step.body}</p>
+					</div>
+				</li>
+			{/each}
+		</ol>
+	</div>
+</section>
+
+<section class="section section-alt">
+	<div class="container feature-grid">
+		<div class="feature-copy">
+			<h2>Live every time you open it.</h2>
+			<p class="prose">
+				Totals, gross and every performance, fetched fresh from Red61. The app keeps a history on your phone, so you
+				can see what changed since yesterday.
+			</p>
+		</div>
+		<div class="feature-copy">
+			<h2>One notification a day, at a time you choose.</h2>
+			<p class="prose">
+				Get one every day, or only when the sold count changes. Prefer chat? Turn on Telegram for any report, and ask
+				the bot for figures whenever you like.
+			</p>
+		</div>
+	</div>
+</section>
+
+<section id="privacy" class="section privacy-section">
+	<div class="container privacy-inner">
+		<h2>Your figures aren't stored</h2>
+		<p class="prose">
+			Redports doesn't store your sales figures. Each time you open the app, or your daily update is due, we fetch
+			them fresh from Red61, send them to you, and discard them.
+		</p>
+		<p class="prose">
+			You can hide figures from lock-screen notifications, and your history lives on your own device.
+			<a href="/privacy">Read exactly what we keep</a>.
+		</p>
+	</div>
+</section>
+
+<section id="free" class="section section-alt free-section">
+	<div class="container free-inner">
+		{#if page.data.tipsEnabled}
+			<h2>Free, with a tip jar</h2>
+			<p class="prose">
+				Redports is free. Tips keep it running. If it saves you time, you can leave a one-off or monthly tip
+				from your account, of whatever amount suits you.
+			</p>
+		{:else}
+			<h2>Free</h2>
+		{/if}
+		<ul class="free-points" role="list">
+			<li>Up to {DEFAULT_REPORT_LIMIT} reports per account. Need more? <a href={moreReportsMailto()}>Get in touch</a>.</li>
+			<li>Live figures, daily notifications and Telegram are all included.</li>
+			<li>No card needed to sign up.</li>
+		</ul>
+	</div>
+</section>
+
+<section class="section cta-section">
+	<div class="container cta-inner">
+		<h2>Stop logging in to check the numbers.</h2>
+		<a href="/signup" class="btn btn-primary">Get started</a>
+	</div>
+</section>
+
+<style>
+	.hero {
+		padding-block: var(--space-24) var(--space-16);
+	}
+
+	@media (max-width: 640px) {
+		.hero {
+			padding-block: var(--space-12) var(--space-10);
+		}
+
+		.section {
+			padding-block: var(--space-12);
+		}
+	}
+
+	.hero-grid {
+		display: grid;
+		grid-template-columns: 1.1fr 0.9fr;
+		gap: var(--space-12);
+		align-items: center;
+	}
+
+	@media (max-width: 860px) {
+		.hero-grid {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	.hero-copy h1 {
+		font-size: var(--text-hero);
+		max-width: 16ch;
+	}
+
+	.hero-sub {
+		margin-top: var(--space-5);
+		font-size: var(--text-md);
+		color: var(--color-ink-muted);
+	}
+
+	.hero-platforms {
+		margin-top: var(--space-4);
+		font-size: var(--text-sm);
+		color: var(--color-ink-muted);
+		font-weight: 500;
+	}
+
+	.hero-actions {
+		margin-top: var(--space-8);
+		gap: var(--space-4);
+	}
+
+	.hero-note {
+		margin-top: var(--space-4);
+		font-size: var(--text-sm);
+		color: var(--color-ink-faint);
+	}
+
+	.hero-visual {
+		display: flex;
+		justify-content: center;
+	}
+
+	.section {
+		padding-block: var(--space-20);
+	}
+
+	.section-alt {
+		background: var(--color-surface-sunken);
+	}
+
+	.section h2 {
+		font-size: var(--text-2xl);
+		max-width: 24ch;
+	}
+
+	.steps {
+		list-style: none;
+		margin: var(--space-10) 0 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-8);
+		grid-template-columns: repeat(3, 1fr);
+	}
+
+	@media (max-width: 860px) {
+		.steps {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	.step {
+		display: flex;
+		gap: var(--space-4);
+	}
+
+	.step-number {
+		flex-shrink: 0;
+		width: 2.25rem;
+		height: 2.25rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--radius-full);
+		background: var(--color-accent-tint);
+		color: var(--color-accent);
+		font-weight: 700;
+		font-size: var(--text-sm);
+	}
+
+	.step h3 {
+		font-size: var(--text-md);
+		margin-bottom: var(--space-2);
+	}
+
+	.step p {
+		color: var(--color-ink-muted);
+		font-size: var(--text-sm);
+	}
+
+	.feature-grid {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--space-12);
+	}
+
+	@media (max-width: 860px) {
+		.feature-grid {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	.feature-copy p {
+		margin-top: var(--space-4);
+		color: var(--color-ink-muted);
+	}
+
+	.privacy-section {
+		scroll-margin-top: var(--space-16);
+	}
+
+	.privacy-inner .prose {
+		margin-top: var(--space-4);
+		max-width: 56ch;
+		color: var(--color-ink-muted);
+	}
+
+	.privacy-inner a {
+		color: var(--color-accent);
+		font-weight: 600;
+	}
+
+	.free-section {
+		scroll-margin-top: var(--space-16);
+	}
+
+	.free-inner .prose {
+		margin-top: var(--space-4);
+		max-width: 56ch;
+		color: var(--color-ink-muted);
+	}
+
+	.free-points {
+		list-style: none;
+		margin: var(--space-6) 0 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-3);
+		max-width: 56ch;
+	}
+
+	.free-points li {
+		position: relative;
+		padding-left: var(--space-6);
+		color: var(--color-ink);
+	}
+
+	.free-points li::before {
+		content: '';
+		position: absolute;
+		left: var(--space-1);
+		top: 0.55em;
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: var(--radius-full);
+		background: var(--color-accent);
+	}
+
+	.free-points a {
+		color: var(--color-accent);
+		font-weight: 600;
+	}
+
+	.cta-section {
+		text-align: center;
+	}
+
+	.cta-inner {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-6);
+	}
+
+	.cta-inner h2 {
+		max-width: 20ch;
+	}
+</style>

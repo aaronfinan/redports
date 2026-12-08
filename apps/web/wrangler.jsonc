@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "redports-web",
+  "account_id": "4c6f06263e5c7ccf3ace24385bc0962c",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": ".svelte-kit/cloudflare/_worker.js",
+  "assets": {
+    "directory": ".svelte-kit/cloudflare",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "queues": {
+    "producers": [
+      { "queue": "redports-broadcasts", "binding": "BROADCAST_QUEUE" },
+      // Test and report-added pushes. The ingest Worker consumes it and is the
+      // only one holding VAPID_PRIVATE_KEY.
+      { "queue": "redports-push-sends", "binding": "PUSH_QUEUE" }
+    ]
+  },
+  // Secrets (set with `wrangler secret put <NAME>`, or in .dev.vars locally):
+  //   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+  //   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
+  //   STRIPE_TIP_PRODUCT_ID
+  //   CRED_ENCRYPTION_KEY, PUBLIC_SITE_URL
+  //   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_BOT_USERNAME
+  // Build-time (not a secret, not a var): PUBLIC_VAPID_PUBLIC_KEY, read through
+  // $env/static/public by the pages and the service worker. It must equal the
+  // ingest Worker's VAPID_PUBLIC_KEY. No VAPID private key ever goes here.
+  "vars": {
+    "PUBLIC_SITE_URL": "https://redports.app"
+  }
+}

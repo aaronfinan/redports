@@ -1,0 +1,106 @@
+/*
+ * Design tokens for Redports.
+ *
+ * Scene: a box-office manager glances at their phone in a bright foyer
+ * between shows, or checks a laptop at a sunlit desk during admin hours.
+ * That points to a light, high-contrast, restrained-neutral surface (not a
+ * dark "ops tool" default) with a single confident accent color reserved
+ * for primary actions and selection - never decoration. See PRODUCT.md /
+ * DESIGN.md for the full rationale.
+ */
+
+:root {
+  /* Color - restrained neutrals, near-achromatic (not the cream or sand look every app has now) */
+  --color-bg: oklch(98.4% 0.002 260);
+  --color-surface: oklch(100% 0 0);
+  --color-surface-sunken: oklch(96.5% 0.003 260);
+  --color-border: oklch(89% 0.004 260);
+  --color-border-strong: oklch(80% 0.006 260);
+
+  --color-ink: oklch(21% 0.012 25);
+  --color-ink-muted: oklch(40% 0.012 25);
+  --color-ink-faint: oklch(58% 0.01 25);
+
+  /* Accent - deep red, ties to "Redports" and Red61 without reading as an alarm color */
+  --color-accent: oklch(47% 0.19 26);
+  --color-accent-hover: oklch(42% 0.19 26);
+  --color-accent-active: oklch(38% 0.18 26);
+  --color-accent-ink: oklch(99% 0 0);
+  --color-accent-tint: oklch(94% 0.03 26);
+  --color-logo-line: oklch(96% 0.012 70);
+
+  --color-success: oklch(52% 0.13 149);
+  --color-success-tint: oklch(94% 0.05 149);
+  --color-warning: oklch(58% 0.14 75);
+  --color-warning-tint: oklch(94% 0.06 75);
+  --color-danger: oklch(50% 0.2 27);
+  --color-danger-tint: oklch(94% 0.05 27);
+
+  /* Typography */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 1.875rem;
+  --text-3xl: 2.375rem;
+  --text-hero: clamp(2.25rem, 4.5vw, 3.5rem);
+
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  /* Spacing (4px base) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
+
+  /* Radius - flat by default, modest rounding */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 999px;
+  /* Physical phone mockup only — see DESIGN.md Elevation */
+  --radius-phone: 28px;
+  --radius-phone-screen: 22px;
+
+  /* Elevation - border + tone first, shadow only for overlays */
+  --shadow-overlay: 0 12px 32px -8px oklch(20% 0.02 260 / 0.28);
+
+  /* Motion */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+
+  /* Semantic z-index scale */
+  --z-dropdown: 1000;
+  --z-sticky: 1100;
+  --z-modal-backdrop: 1200;
+  --z-modal: 1300;
+  --z-toast: 1400;
+  --z-tooltip: 1500;
+
+  --content-max-width: 72rem;
+  --prose-max-width: 68ch;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: light;
+  }
+}

@@ -1,0 +1,453 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { base64UrlEncode, dailyFingerprint, Red61FetchError, type PushResult } from "@redports/core";
+import type { Env } from "../src/env";
+import { loadCurrencyOverrides, processReport } from "../src/process-report";
+import { createSupabaseStub, type RecordedCall, type TableResult } from "./supabase-stub";
+
+const fetchRed61Report = vi.fn();
+const decryptSecret = vi.fn();
+const parseRed61Report = vi.fn();
+
+vi.mock("@redports/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@redports/core")>();
+  return {
+    ...actual,
+    fetchRed61Report: (...args: unknown[]) => fetchRed61Report(...args),
+    decryptSecret: (...args: unknown[]) => decryptSecret(...args),
+    parseRed61Report: (...args: unknown[]) => parseRed61Report(...args),
+  };
+});
+
+const CLAIM = "2026-12-08T06:00:00.123456+00:00";
+const FINGERPRINT_KEY = "test-fingerprint-key-0123456789abcdef";
+let env: Env;
+
+beforeAll(async () => {
+  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
+  env = {
+    CRED_ENCRYPTION_KEY: "test-key",
+    TELEGRAM_BOT_TOKEN: "bot",
+    SITE_URL: "https://redports.app",
+    VAPID_PUBLIC_KEY: base64UrlEncode(new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer)),
+    VAPID_PRIVATE_KEY: (await crypto.subtle.exportKey("jwk", pair.privateKey)).d!,
+    VAPID_SUBJECT: "mailto:support@redports.app",
+    FINGERPRINT_KEY,
+  } as unknown as Env;
+});
+
+const baseReport = {
+  id: "report-1",
+  user_id: "user-1",
+  name: "Fringe",
+  shareable_link: "https://example.red61.co.uk/report",
+  red61_username: "box-office",
+  red61_password_encrypted: "cipher",
+  daily_update_timezone: "Europe/London",
+  daily_update_mode: "every_day",
+  last_sent_fingerprint: null as string | null,
+  push_enabled: true,
+  telegram_enabled: false,
+  telegram_chat_id: null as number | null,
+  telegram_linked_at: null as string | null,
+  notify_show_sold: true,
+  notify_show_gross: true,
+  has_push_device: true,
+};
+
+const telegramOnly = {
+  ...baseReport,
+  push_enabled: false,
+  has_push_device: false,
+  telegram_enabled: true,
+  telegram_chat_id: 42,
+  telegram_linked_at: "2026-01-01T00:00:00Z",
+};
+const both = { ...telegramOnly, push_enabled: true, has_push_device: true };
+
+const devices = [
+  { id: "sub-1", endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: "k", auth: "a", vapid_key_id: "x", failure_count: 0 },
+  { id: "sub-2", endpoint: "https://web.push.apple.com/b", p256dh: "k", auth: "a", vapid_key_id: "x", failure_count: 4 },
+];
+
+const PARSED = {
+  totalSoldCount: 1284,
+  totalGrossProfit: 18420.5,
+  eventCount: 3,
+  venueCount: 2,
+  performances: [{ eventTitle: "Show", soldCount: 1284, grossProfit: 18420.5 }],
+};
+
+function setup(report: Record<string, unknown> | null, overrides: Partial<Record<string, TableResult>> = {}) {
+  return createSupabaseStub((call: RecordedCall) => {
+    if (call.op === "rpc" && call.table === "claim_daily_check") return overrides.claim ?? { data: CLAIM, error: null };
+    if (call.op === "rpc" && call.table === "prune_push_subscriptions") return { data: 0, error: null };
+    if (call.table === "reports_due_daily") return overrides.due ?? { data: report, error: null };
+    if (call.table === "push_subscriptions" && call.op === "select") return overrides.devices ?? { data: devices, error: null };
+    return undefined;
+  });
+}
+
+const ok = (): PushResult => ({ status: "ok", httpStatus: 201 });
+const pushAll = (result: () => PushResult) => vi.fn(async () => result());
+const telegramOk = () => vi.fn(async () => ({ status: "ok" as const, messageId: 7 }));
+
+function reportUpdates(calls: RecordedCall[]) {
+  return calls.filter((call) => call.table === "reports" && call.op === "update");
+}
+
+/** Nothing written anywhere may hold the figures. */
+function expectNoFigures(calls: RecordedCall[]) {
+  for (const call of calls.filter((c) => c.op === "update" || c.op === "insert")) {
+    const text = JSON.stringify(call.values);
+    expect(text).not.toMatch(/1284|18420/);
+    expect(text).not.toMatch(/last_snapshot|last_sold_count|performances/);
+  }
+}
+
+beforeEach(() => {
+  fetchRed61Report.mockReset();
+  decryptSecret.mockReset();
+  parseRed61Report.mockReset();
+  decryptSecret.mockResolvedValue("plain-password");
+  fetchRed61Report.mockResolvedValue("<html></html>");
+  parseRed61Report.mockReturnValue(PARSED);
+});
+
+describe("loadCurrencyOverrides", () => {
+  it("maps instance rows by hostname", async () => {
+    const { client } = createSupabaseStub({
+      instances: { data: [{ hostname: "tickets.example.com", currency_code: "EUR", currency_symbol: "€" }], error: null },
+    });
+    const overrides = await loadCurrencyOverrides(client);
+    expect(overrides.get("tickets.example.com")).toEqual({ code: "EUR", symbol: "€" });
+  });
+});
+
+describe("processReport: the day claim", () => {
+  it("does nothing when another run already has the day", async () => {
+    const { client, calls } = setup(baseReport, { claim: { data: null, error: null } });
+    const sendPush = pushAll(ok);
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush });
+    expect(outcome.kind).toBe("skipped");
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+    expect(sendPush).not.toHaveBeenCalled();
+    expect(calls.filter((call) => call.op !== "rpc")).toHaveLength(0);
+  });
+
+  it("retries without touching the report when the claim RPC fails", async () => {
+    const { client } = setup(baseReport, { claim: { data: null, error: { message: "timeout", code: "57014" } } });
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome.kind).toBe("retryable_error");
+  });
+
+  it("releases the claim when the report is no longer due", async () => {
+    const { client, calls } = setup(null);
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome.kind).toBe("skipped");
+    const [release] = reportUpdates(calls);
+    expect(release?.values).toEqual({ daily_claimed_at: null });
+    expect(release?.filters).toEqual([
+      ["id", "report-1"],
+      ["daily_claimed_at", CLAIM],
+    ]);
+  });
+});
+
+describe("processReport: nothing deliverable", () => {
+  it("doesn't fetch Red61 when push is on but there are no devices", async () => {
+    const { client, calls } = setup({ ...baseReport, has_push_device: false });
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome).toMatchObject({ kind: "skipped", reason: "Push enabled but no devices" });
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+    const [done] = reportUpdates(calls);
+    expect(done?.values).toMatchObject({ daily_completed_at: expect.any(String), last_daily_check_at: expect.any(String) });
+  });
+
+  it("doesn't fetch Red61 when Telegram is on but unlinked", async () => {
+    const { client } = setup({ ...telegramOnly, telegram_chat_id: null });
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome.kind).toBe("skipped");
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+  });
+});
+
+describe("processReport: sending", () => {
+  it("push only: sends to every device and completes the day", async () => {
+    const { client, calls } = setup(baseReport);
+    const sendPush = pushAll(ok);
+    const sendTelegram = telegramOk();
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush, sendTelegram });
+
+    expect(outcome.kind).toBe("sent");
+    expect(sendPush).toHaveBeenCalledTimes(2);
+    expect(sendTelegram).not.toHaveBeenCalled();
+    const payload = JSON.parse((sendPush.mock.calls[0] as unknown as [unknown, string])[1]);
+    expect(payload.notification).toMatchObject({ title: "Fringe", body: "1,284 sold · £18,420.50 gross" });
+    expect(payload.app_data).toMatchObject({ userId: "user-1", reportId: "report-1", totalSoldCount: 1284 });
+    // Session check before loading devices.
+    expect(calls.find((call) => call.table === "prune_push_subscriptions")?.values).toEqual({ p_user_id: "user-1" });
+
+    const completion = reportUpdates(calls).at(-1)!;
+    expect(completion.values).toMatchObject({
+      num_events: 3,
+      num_venues: 2,
+      last_check_error: null,
+      daily_completed_at: expect.any(String),
+    });
+    expect(completion.values).not.toHaveProperty("last_sent_fingerprint");
+    expect(completion.filters).toContainEqual(["daily_claimed_at", CLAIM]);
+
+    const log = calls.find((call) => call.table === "message_log");
+    expect(log?.values).toMatchObject({
+      direction: "outbound",
+      channel: "push",
+      summary: "daily_update",
+      metadata: { channels: { push: { sent: 2, failed: 0, gone: 0 } } },
+    });
+    const deviceUpdates = calls.filter((call) => call.table === "push_subscriptions" && call.op === "update");
+    expect(deviceUpdates.map((call) => call.values)).toEqual([
+      { last_success_at: expect.any(String), failure_count: 0 },
+      { last_success_at: expect.any(String), failure_count: 0 },
+    ]);
+    expectNoFigures(calls);
+  });
+
+  it("Telegram only: respects notify_show_* in the message text", async () => {
+    const { client, calls } = setup({ ...telegramOnly, notify_show_gross: false });
+    const sendTelegram = telegramOk();
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendTelegram });
+    expect(outcome.kind).toBe("sent");
+    const [chatId, text] = sendTelegram.mock.calls[0] as unknown as [number, string];
+    expect(chatId).toBe(42);
+    expect(text).toContain("Total Sold: **1284**");
+    expect(text).not.toContain("18420");
+    expect(calls.find((call) => call.table === "message_log")?.values).toMatchObject({
+      channel: "telegram",
+      summary: "daily_update",
+      metadata: { channels: { telegram: { ok: true, message_id: 7 } } },
+    });
+    expectNoFigures(calls);
+  });
+
+  it("both channels: sends to both", async () => {
+    const { client, calls } = setup(both);
+    const sendPush = pushAll(ok);
+    const sendTelegram = telegramOk();
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush, sendTelegram });
+    expect(outcome.kind).toBe("sent");
+    expect(sendPush).toHaveBeenCalled();
+    expect(sendTelegram).toHaveBeenCalled();
+    expectNoFigures(calls);
+  });
+
+  it("one channel failing is partial: day stays done, no retry", async () => {
+    const { client, calls } = setup(both);
+    const sendPush = pushAll(() => ({ status: "retryable", httpStatus: 503, reason: "HTTP 503" }));
+    const sendTelegram = telegramOk();
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush, sendTelegram });
+    expect(outcome).toMatchObject({ kind: "partial", reason: "push retryable" });
+    const completion = reportUpdates(calls).at(-1)!;
+    expect(completion.values).toHaveProperty("daily_completed_at");
+    expect(completion.values).not.toHaveProperty("daily_claimed_at");
+  });
+
+  it("every channel failing retryably releases the claim and retries", async () => {
+    const { client, calls } = setup(both);
+    const sendPush = pushAll(() => ({ status: "retryable", httpStatus: 429, reason: "HTTP 429" }));
+    const sendTelegram = vi.fn(async () => ({ status: "retryable" as const, error: "Too Many Requests" }));
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush, sendTelegram });
+    expect(outcome.kind).toBe("retryable_error");
+    const release = reportUpdates(calls).at(-1)!;
+    expect(release.values).toMatchObject({ daily_claimed_at: null });
+    expect(release.values).not.toHaveProperty("daily_completed_at");
+    expect(release.filters).toContainEqual(["daily_claimed_at", CLAIM]);
+    expectNoFigures(calls);
+  });
+
+  it("a permanent failure with no success keeps the day claimed", async () => {
+    const { client, calls } = setup(telegramOnly);
+    const sendTelegram = vi.fn(async () => ({ status: "failed" as const, error: "Forbidden: bot was blocked by the user" }));
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendTelegram });
+    expect(outcome.kind).toBe("permanent_error");
+    expect(reportUpdates(calls).at(-1)!.values).toHaveProperty("daily_completed_at");
+  });
+
+  it("removes gone subscriptions and drops a device after 5 failures", async () => {
+    const { client, calls } = setup(baseReport);
+    const sendPush = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "gone", httpStatus: 410, reason: "HTTP 410" })
+      .mockResolvedValueOnce({ status: "error", httpStatus: 400, reason: "HTTP 400" });
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush });
+    // Both devices unusable now: nothing delivered, not retryable.
+    expect(outcome.kind).toBe("permanent_error");
+    const deletion = calls.find((call) => call.table === "push_subscriptions" && call.op === "delete");
+    expect(deletion?.filters).toEqual([["id:in", ["sub-1", "sub-2"]]]);
+  });
+
+  it("counts a failure without deleting below the limit", async () => {
+    const { client, calls } = setup(baseReport, {
+      devices: { data: [{ ...devices[0], failure_count: 1 }], error: null },
+    });
+    const sendPush = pushAll(() => ({ status: "error", httpStatus: 400, reason: "HTTP 400" }));
+    await processReport(client, env, new Map(), "report-1", { sendPush });
+    const update = calls.find((call) => call.table === "push_subscriptions" && call.op === "update");
+    expect(update?.values).toEqual({ failure_count: 2 });
+    expect(calls.some((call) => call.table === "push_subscriptions" && call.op === "delete")).toBe(false);
+  });
+
+  it("doesn't log a push channel when no device took part", async () => {
+    const { client, calls } = setup(both, { devices: { data: [], error: null } });
+    const outcome = await processReport(client, env, new Map(), "report-1", {
+      sendPush: pushAll(ok),
+      sendTelegram: telegramOk(),
+    });
+    expect(outcome.kind).toBe("sent");
+    const log = calls.find((call) => call.table === "message_log");
+    expect(log?.values).toMatchObject({ channel: "telegram" });
+    expect((log?.values as { metadata: { channels: Record<string, unknown> } }).metadata.channels).toEqual({
+      telegram: { ok: true, message_id: 7 },
+    });
+  });
+
+  it("skips when every device turned out to be signed out", async () => {
+    const { client } = setup(baseReport, { devices: { data: [], error: null } });
+    const sendPush = pushAll(ok);
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush });
+    expect(outcome.kind).toBe("skipped");
+    expect(sendPush).not.toHaveBeenCalled();
+  });
+});
+
+describe("processReport: unexpected errors after the claim", () => {
+  it("releases the claim when the fingerprint can't be computed", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, calls } = setup({ ...baseReport, daily_update_mode: "on_change" });
+    const sendPush = pushAll(ok);
+    const outcome = await processReport(client, { ...env, FINGERPRINT_KEY: "" } as Env, new Map(), "report-1", {
+      sendPush,
+    });
+    expect(outcome.kind).toBe("retryable_error");
+    expect(sendPush).not.toHaveBeenCalled();
+    const release = reportUpdates(calls).at(-1)!;
+    expect(release.values).toEqual({ daily_claimed_at: null });
+    expect(release.filters).toContainEqual(["daily_claimed_at", CLAIM]);
+    errorLog.mockRestore();
+  });
+
+  it("a push send that throws counts as retryable: released when it was the only channel", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, calls } = setup(baseReport);
+    const sendPush = vi.fn(async (): Promise<PushResult> => {
+      throw new Error("bad VAPID key");
+    });
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush });
+    expect(outcome.kind).toBe("retryable_error");
+    expect(reportUpdates(calls).at(-1)!.values).toMatchObject({ daily_claimed_at: null });
+    errorLog.mockRestore();
+  });
+
+  it("a push send that throws is partial when Telegram got through", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, calls } = setup(both);
+    const sendPush = vi.fn(async (): Promise<PushResult> => {
+      throw new Error("bad VAPID key");
+    });
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush, sendTelegram: telegramOk() });
+    expect(outcome).toMatchObject({ kind: "partial", reason: "push retryable" });
+    expect(reportUpdates(calls).at(-1)!.values).toHaveProperty("daily_completed_at");
+    errorLog.mockRestore();
+  });
+
+  it("finishes the day (no resend) when something throws once sending has started", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, calls } = setup(both);
+    const sendPush = pushAll(ok);
+    const sendTelegram = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush, sendTelegram });
+    expect(outcome.kind).toBe("permanent_error");
+    const completion = reportUpdates(calls).at(-1)!;
+    expect(completion.values).toMatchObject({ daily_completed_at: expect.any(String) });
+    expect(completion.values).not.toHaveProperty("daily_claimed_at");
+    errorLog.mockRestore();
+  });
+});
+
+describe("processReport: Red61 errors", () => {
+  it("a credential rejection is permanent: claim kept, fetching stopped", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Red61 returned 401", 401));
+    const { client, calls } = setup(baseReport);
+    const sendPush = pushAll(ok);
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush });
+    expect(outcome.kind).toBe("permanent_error");
+    expect(sendPush).not.toHaveBeenCalled();
+    const update = reportUpdates(calls).at(-1)!;
+    expect(update.values).toMatchObject({
+      last_check_error: "Red61 returned 401",
+      credentials_invalid_at: expect.any(String),
+      daily_completed_at: expect.any(String),
+    });
+    expect(update.values).not.toHaveProperty("daily_claimed_at");
+  });
+
+  it("a refused link is permanent: day done, password left alone", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Destination hostname is not allowed.", undefined, true));
+    const { client, calls } = setup(baseReport);
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome.kind).toBe("permanent_error");
+    const update = reportUpdates(calls).at(-1)!;
+    expect(update.values).toMatchObject({
+      last_check_error: "Destination hostname is not allowed.",
+      daily_completed_at: expect.any(String),
+    });
+    expect(update.values).not.toHaveProperty("credentials_invalid_at");
+    expect(update.values).not.toHaveProperty("daily_claimed_at");
+  });
+
+  it("a network error (no status) is still retryable", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Network error fetching Red61 report: reset"));
+    const { client, calls } = setup(baseReport);
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome.kind).toBe("retryable_error");
+    expect(reportUpdates(calls).at(-1)!.values).toMatchObject({ daily_claimed_at: null });
+  });
+
+  it("a transient failure releases the claim for a retry", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Red61 returned 503", 503));
+    const { client, calls } = setup(baseReport);
+    const outcome = await processReport(client, env, new Map(), "report-1");
+    expect(outcome.kind).toBe("retryable_error");
+    expect(reportUpdates(calls).at(-1)!.values).toEqual({ last_check_error: "Red61 returned 503", daily_claimed_at: null });
+  });
+});
+
+describe("processReport: Only when sales change", () => {
+  it("skips the send when the fingerprint matches", async () => {
+    const fingerprint = await dailyFingerprint(FINGERPRINT_KEY, "report-1", PARSED);
+    const { client, calls } = setup({ ...baseReport, daily_update_mode: "on_change", last_sent_fingerprint: fingerprint });
+    const sendPush = pushAll(ok);
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush });
+    expect(outcome.kind).toBe("unchanged");
+    expect(sendPush).not.toHaveBeenCalled();
+    expect(reportUpdates(calls).at(-1)!.values).toHaveProperty("daily_completed_at");
+  });
+
+  it("sends and stores the new fingerprint (not the figures) when changed", async () => {
+    const { client, calls } = setup({ ...baseReport, daily_update_mode: "on_change", last_sent_fingerprint: "v1:old" });
+    const outcome = await processReport(client, env, new Map(), "report-1", { sendPush: pushAll(ok) });
+    expect(outcome.kind).toBe("sent");
+    const completion = reportUpdates(calls).at(-1)!;
+    expect(completion.values).toMatchObject({ last_sent_fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) });
+    expectNoFigures(calls);
+  });
+
+  it("doesn't store a fingerprint when nothing was delivered", async () => {
+    const { client, calls } = setup({ ...baseReport, daily_update_mode: "on_change" });
+    await processReport(client, env, new Map(), "report-1", {
+      sendPush: pushAll(() => ({ status: "retryable", httpStatus: 503, reason: "HTTP 503" })),
+    });
+    for (const update of reportUpdates(calls)) expect(update.values).not.toHaveProperty("last_sent_fingerprint");
+  });
+});

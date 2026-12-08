@@ -1,0 +1,140 @@
+import { error, fail, redirect } from "@sveltejs/kit";
+import { parseDeliveryForm, saveDeliverySettings } from "$lib/server/delivery";
+import { requireEnv, type AppEnv } from "$lib/server/env";
+import { reenterRed61Password } from "$lib/server/reports";
+import { createAdminClient } from "$lib/server/supabase-admin";
+import { loadDueTipPrompt } from "$lib/server/tip-prompts";
+import { isSetupUrl } from "$lib/report-setup";
+import { tipPromptTriggerFor } from "$lib/tip-prompt";
+import type { Actions, PageServerLoad } from "./$types";
+
+export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
+  const userId = locals.user!.id;
+  const [{ data: report }, { count: pushDeviceCount }] = await Promise.all([
+    locals.supabase
+      .from("reports")
+      .select(
+        "id, name, red61_username, is_active, daily_updates, daily_update_time, daily_update_timezone, daily_update_mode, push_enabled, telegram_enabled, num_events, num_venues, currency_code, currency_symbol, last_checked_at, last_check_error, credentials_invalid_at, created_at",
+      )
+      .eq("id", params.id)
+      .eq("user_id", userId)
+      .maybeSingle(),
+    // RLS: own devices only.
+    locals.supabase.from("push_subscriptions").select("id", { count: "exact", head: true }),
+  ]);
+
+  if (!report) error(404, "Report not found");
+
+  // Setup finished (afterReportSetup): prompts 1 and 2 may show here.
+  const { hasTipped, tipsEnabled } = await parent();
+  const trigger = tipPromptTriggerFor(url);
+  const tipPrompt =
+    tipsEnabled && trigger === "report_added"
+      ? await loadDueTipPrompt(locals.supabase, userId, hasTipped, trigger)
+      : null;
+
+  // Metadata only. Figures come from the device and the live endpoint.
+  return {
+    report,
+    pushDeviceCount: pushDeviceCount ?? 0,
+    setup: isSetupUrl(url) && report.is_active !== false,
+    tipPrompt,
+  };
+};
+
+export const actions: Actions = {
+  rename: async ({ request, params, locals }) => {
+    const form = await request.formData();
+    const name = String(form.get("name") ?? "").trim();
+    if (!name || name.length > 20) {
+      return fail(400, { error: "Name must be 1-20 characters." });
+    }
+    const { error: dbError } = await locals.supabase
+      .from("reports")
+      .update({ name })
+      .eq("id", params.id)
+      .eq("user_id", locals.user!.id);
+    if (dbError) return fail(400, { error: dbError.message });
+    return { success: true };
+  },
+
+  /** The Delivery card: channels, schedule and send mode. Also step 2 of setup. */
+  saveDelivery: async ({ request, params, locals, platform }) => {
+    const parsed = parseDeliveryForm(await request.formData());
+    if (!parsed.ok) return fail(400, { deliveryError: parsed.error });
+
+    const env = requireEnv(platform, ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const result = await saveDeliverySettings(
+      {
+        userClient: locals.supabase,
+        admin: createAdminClient(env),
+        queue: (platform?.env as Partial<AppEnv> | undefined)?.PUSH_QUEUE,
+        userId: locals.user!.id,
+        reportId: params.id,
+      },
+      parsed.settings,
+    );
+    if (!result.ok) return fail(result.status, { deliveryError: result.error });
+    return { deliverySaved: true, delivery: result };
+  },
+
+  reenterPassword: async ({ request, params, locals, platform }) => {
+    const form = await request.formData();
+    const password = String(form.get("password") ?? "");
+    if (!password) return fail(400, { passwordError: "Enter your Red61 password." });
+    if (password.length > 512) return fail(400, { passwordError: "That password is too long." });
+
+    const env = requireEnv(platform, ["CRED_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const result = await reenterRed61Password(locals.supabase, env.CRED_ENCRYPTION_KEY, {
+      reportId: params.id,
+      userId: locals.user!.id,
+      password,
+      admin: createAdminClient(env),
+    });
+    if (!result.ok) return fail(result.status, { passwordError: result.error });
+    return { passwordSaved: true, live: result.snapshot };
+  },
+
+  pause: async ({ params, locals }) => {
+    const { data: report } = await locals.supabase
+      .from("reports")
+      .select("id, is_active")
+      .eq("id", params.id)
+      .eq("user_id", locals.user!.id)
+      .maybeSingle();
+
+    if (!report) return fail(404, { error: "Report not found." });
+    if (report.is_active === false) return { success: true };
+
+    await locals.supabase
+      .from("reports")
+      .update({ is_active: false, daily_updates: false })
+      .eq("id", params.id)
+      .eq("user_id", locals.user!.id);
+    return { success: true, paused: true };
+  },
+
+  activate: async ({ params, locals }) => {
+    // Resuming is the user's choice: paused reports already count toward
+    // the fair-use cap, so there's nothing to check.
+    const { data: resumed } = await locals.supabase
+      .from("reports")
+      .update({ is_active: true })
+      .eq("id", params.id)
+      .eq("user_id", locals.user!.id)
+      .select("id")
+      .maybeSingle();
+    if (!resumed) return fail(404, { error: "Report not found." });
+    return { success: true, activated: true };
+  },
+
+  delete: async ({ params, locals }) => {
+    const { error: dbError } = await locals.supabase
+      .from("reports")
+      .delete()
+      .eq("id", params.id)
+      .eq("user_id", locals.user!.id);
+    if (dbError) return fail(400, { error: dbError.message });
+    redirect(303, "/dashboard");
+  },
+};

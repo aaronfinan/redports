@@ -1,0 +1,41 @@
+{
+	"name": "@redports/web",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "svelte-kit sync && vitest run",
+		"lint": "echo \"(no lint configured for @redports/web)\"",
+		"deploy": "vite build && wrangler deploy",
+		"cf-typegen": "wrangler types"
+	},
+	"dependencies": {
+		"@redports/core": "workspace:*",
+		"@supabase/ssr": "^0.5.2",
+		"@supabase/supabase-js": "^2.47.10",
+		"@types/qrcode": "^1.5.6",
+		"qrcode": "^1.5.4",
+		"stripe": "^17.5.0"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^4.20260701.1",
+		"@sveltejs/adapter-cloudflare": "^7.2.9",
+		"@sveltejs/kit": "^2.63.0",
+		"@sveltejs/vite-plugin-svelte": "^7.1.2",
+		"@types/node": "^26.0.1",
+		"fake-indexeddb": "^6.2.9",
+		"svelte": "^5.56.1",
+		"svelte-check": "^4.6.0",
+		"typescript": "^5.7.3",
+		"vite": "^6.0.7",
+		"vitest": "^3.2.7",
+		"wrangler": "^4.106.0"
+	}
+}

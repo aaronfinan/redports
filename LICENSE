@@ -1,0 +1,73 @@
+Redports Personal Use Licence
+Version 1.0
+
+Copyright (c) 2026 Aaron Finan (Teho Studio). All rights reserved, except as set out below.
+
+This licence covers the Redports source code and everything else in this
+repository (the "Software"). By using, copying or changing the Software
+you agree to these terms. If you don't agree, don't use it.
+
+1. What you can do
+
+   You can download, read, run, copy and change the Software for Personal
+   Use, free of charge.
+
+   "Personal Use" means running your own copy (an "Instance") for yourself,
+   to follow sales for shows, venues or events that you, or an organisation
+   you work for, put on. People in that organisation can use your Instance
+   too, as long as it's only used for that organisation's own reports.
+
+   You can share copies of the Software, changed or not, as long as you
+   share them free of charge, under this same licence, with this LICENSE
+   file and the copyright notice included.
+
+2. What you can't do
+
+   Without written permission from the copyright holder, you may not:
+
+   a. run an Instance, or anything built from the Software, as a website,
+      app or service that the public or anyone outside your organisation can
+      sign up to or use, even if it's free;
+   b. sell the Software, charge for access to an Instance, charge for
+      hosting, setting up or supporting it, or use it to provide any paid
+      product or service;
+   c. relicense or sublicense the Software, or share it under different
+      terms;
+   d. remove or change the copyright notice or this licence; or
+   e. use the Redports name or logo to brand or promote your Instance or
+      anything built from the Software. Pick your own name.
+
+3. Contributions
+
+   If you send changes back to this project (for example as a pull
+   request), you agree that the copyright holder can use, change and
+   publish them under this licence or any other terms they choose.
+
+4. Ending this licence
+
+   If you break these terms, your rights under this licence end
+   automatically. If it's the first time, and you fix the problem within 30
+   days of being told about it, your rights come back.
+
+5. No warranty
+
+   The Software is provided "as is", without warranty of any kind, express
+   or implied, including fitness for a particular purpose and
+   non-infringement. You run it at your own risk. You're responsible for
+   your own Instance, the accounts and credentials you put into it, and for
+   following the terms of the services it connects to (including Red61,
+   Supabase, Cloudflare, Stripe and Telegram).
+
+6. Limitation of liability
+
+   To the extent the law allows, the copyright holder isn't liable for any
+   claim, damages or other loss arising from the Software or its use,
+   whether in contract, tort or otherwise.
+
+7. Anything else
+
+   Want to use Redports in a way this licence doesn't allow? Get in touch
+   through the project's GitHub page and ask.
+
+Redports isn't affiliated with, endorsed by or connected to Red61.
+"Red61" is used only to describe what the Software works with.

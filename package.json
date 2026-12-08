@@ -1,0 +1,30 @@
+{
+  "name": "redports-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Redports: live Red61 sales reports, with a daily update by push notification or Telegram.",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "dev": "pnpm --filter @redports/web dev",
+    "dev:web": "pnpm --filter @redports/web dev",
+    "dev:ingest": "pnpm --filter @redports/ingest dev",
+    "build": "pnpm --filter @redports/core build && pnpm --filter @redports/web build",
+    "build:core": "pnpm --filter @redports/core build",
+    "build:web": "pnpm --filter @redports/web build",
+    "build:ingest": "pnpm --filter @redports/ingest build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "deploy:web": "pnpm --filter @redports/web run deploy",
+    "deploy:ingest": "pnpm --filter @redports/ingest run deploy",
+    "db:migrate": "supabase db push",
+    "bot:setup": "bash scripts/setup-bot.sh",
+    "bot:set-photo": "node scripts/set-telegram-bot-photo.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

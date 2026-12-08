@@ -1,0 +1,95 @@
+project_id = "redports"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "https://redports.app"
+additional_redirect_urls = [
+  "http://localhost:5173/auth/callback",
+  "http://localhost:5173/**",
+  "https://redports.app/auth/callback",
+  "https://redports.app/**",
+]
+jwt_expiry = 3600
+enable_signup = true
+
+# Auth abuse protection. Mirrors the hosted project's settings (Authentication >
+# Rate Limits and Attack Protection) so the repo and dashboard don't drift; the
+# dashboard is still where production values are set (see docs/SELF_HOSTING.md, "CAPTCHA on
+# sign-in"). Auth email requests reach Supabase from Cloudflare's IPs, so the
+# per-IP limits are weak: the hourly email cap is the real guard on the sending
+# quota.
+[auth.rate_limit]
+# Emails sent per hour across the project (sign-up, recovery, magic link,
+# email change). Keep well below the SMTP provider's daily quota.
+email_sent = 30
+# Sign-up and sign-in requests per 5 minutes per IP.
+sign_in_sign_ups = 30
+# OTP / magic-link verifications per 5 minutes per IP.
+token_verifications = 30
+# Session refreshes per 5 minutes per IP.
+token_refresh = 150
+
+# Cloudflare Turnstile on sign-up, password sign-in, magic link, resend and
+# password recovery. The web app sends the widget token as captchaToken.
+# Local dev: set SUPABASE_AUTH_CAPTCHA_SECRET to Cloudflare's always-pass test
+# secret 1x0000000000000000000000000000000AA, with the always-pass site key
+# 1x00000000000000000000AA as PUBLIC_TURNSTILE_SITE_KEY in apps/web/.env.
+[auth.captcha]
+enabled = true
+provider = "turnstile"
+secret = "env(SUPABASE_AUTH_CAPTCHA_SECRET)"
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+# Auth email goes through Cloudflare Email Service over SMTP. The
+# hosted project has the same settings in Authentication > SMTP Settings; the
+# token lives only there (one token per environment). Locally this stays off
+# so the stack's own mail catcher (Inbucket) receives everything; set
+# SUPABASE_AUTH_SMTP_PASS to a staging token and enabled = true to test real
+# delivery. Port 465 only (implicit TLS); 587/STARTTLS isn't supported.
+[auth.email.smtp]
+enabled = false
+host = "smtp.mx.cloudflare.net"
+port = 465
+user = "api_token"
+pass = "env(SUPABASE_AUTH_SMTP_PASS)"
+admin_email = "no-reply@redports.app"
+sender_name = "Redports"
+
+# Branded HTML templates in ./templates/ (push them to a hosted project with scripts/sync-supabase-email-templates.mjs).
+[auth.email.template.confirmation]
+subject = "Confirm your Redports account"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your Redports password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "Sign in to Redports"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.invite]
+subject = "You're invited to Redports"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your new Redports email"
+content_path = "./supabase/templates/email_change.html"

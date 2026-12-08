@@ -1,0 +1,98 @@
+<!--
+  Shared Redports email layout reference — not loaded by Supabase directly.
+  Copy the shell into each template file when adding a new auth email type.
+-->
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>Redports</title>
+  </head>
+  <body
+    style="
+      margin: 0;
+      padding: 0;
+      background-color: #f9f9fa;
+      color: #2d2928;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    "
+  >
+    <!-- Preheader -->
+    <div
+      style="
+        display: none;
+        max-height: 0;
+        overflow: hidden;
+        opacity: 0;
+        mso-hide: all;
+        font-size: 1px;
+        line-height: 1px;
+        color: #f9f9fa;
+      "
+    >
+      {{ .Preheader }}
+    </div>
+
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f9f9fa">
+      <tr>
+        <td align="center" style="padding: 40px 16px">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 520px">
+            <!-- Wordmark -->
+            <tr>
+              <td align="center" style="padding-bottom: 24px">
+                <a
+                  href="https://redports.app"
+                  style="font-size: 20px; font-weight: 700; letter-spacing: -0.02em; text-decoration: none"
+                >
+                  <span style="color: #a82222">Red</span><span style="color: #2d2928">ports</span>
+                </a>
+              </td>
+            </tr>
+
+            <!-- Card -->
+            <tr>
+              <td
+                style="
+                  background-color: #ffffff;
+                  border: 1px solid #dedfe3;
+                  border-radius: 16px;
+                  padding: 32px 28px;
+                "
+              >
+                <!-- Title, body, CTA, fallback link -->
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td align="center" style="padding-top: 24px">
+                <p style="margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: #8e8886">
+                  Redports &mdash; Red61 sales reports on your phone
+                </p>
+                <p style="margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: #8e8886">
+                  A
+                  <a href="https://teho.studio" style="color: #3b5bdb; text-decoration: none; font-family: 'Young Serif', Georgia, 'Times New Roman', serif; font-size: 14px; font-weight: 400; letter-spacing: -0.02em"
+                    >teho</a
+                  >
+                  product &middot; Built by Teho Studio
+                </p>
+                <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8e8886">
+                  Questions?
+                  <a href="mailto:support@redports.app" style="color: #a82222; text-decoration: none; font-weight: 600"
+                    >support@redports.app</a
+                  >
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

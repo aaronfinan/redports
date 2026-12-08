@@ -1,0 +1,23 @@
+# Server-only secrets for local dev (wrangler / SvelteKit Cloudflare platform.env).
+# Copy to .dev.vars (gitignored). In production, set each with:
+#   wrangler secret put <NAME> --config wrangler.jsonc
+
+# Supabase (service role - server only, bypasses RLS)
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+
+# Stripe
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+# The "Tip" Product (prod_...). Checkout builds each tip's price from it.
+STRIPE_TIP_PRODUCT_ID=prod_...
+
+# Telegram Bot API (create the webhook secret with: openssl rand -hex 32)
+TELEGRAM_BOT_TOKEN=123456789:replace-with-your-bot-token
+TELEGRAM_WEBHOOK_SECRET=
+TELEGRAM_BOT_USERNAME=redports_bot
+
+# Credential encryption (generate with: openssl rand -base64 32)
+CRED_ENCRYPTION_KEY=
+
+PUBLIC_SITE_URL=http://localhost:5173

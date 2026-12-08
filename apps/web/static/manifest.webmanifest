@@ -1,0 +1,68 @@
+{
+  "id": "/dashboard",
+  "name": "Redports",
+  "short_name": "Redports",
+  "description": "Your Red61 sales on your phone. Connect a Full Sales report once to see live figures whenever you open Redports, with an optional daily update as a notification or on Telegram. Free.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fafafb",
+  "theme_color": "#ac0216",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://redports.app/manifest.webmanifest"
+    }
+  ],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/narrow-1.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Live sales for each of your Red61 reports, updated when you open the app"
+    },
+    {
+      "src": "/screenshots/narrow-2.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Every session in a report, with sold and gross, plus history kept on your device"
+    },
+    {
+      "src": "/screenshots/wide-1.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Your Red61 reports, live, on a computer"
+    }
+  ]
+}
