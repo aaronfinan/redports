@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import BrandWordmark from '$lib/components/BrandWordmark.svelte';
 	import TehoProductCredit from '$lib/components/TehoProductCredit.svelte';
+	import { PUBLIC_REPO_URL } from '$lib/constants/github';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: Snippet } = $props();
@@ -75,6 +76,7 @@
 				<div class="cluster footer-links">
 					<a href="/privacy">Privacy</a>
 					<a href="mailto:support@redports.app">Support</a>
+					<a href={PUBLIC_REPO_URL} rel="noopener">GitHub</a>
 				</div>
 			</div>
 			<TehoProductCredit variant="footer" />

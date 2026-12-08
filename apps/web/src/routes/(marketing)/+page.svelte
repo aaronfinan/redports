@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import GitHubButton from '$lib/components/GitHubButton.svelte';
 	import PhonePreview from '$lib/components/marketing/PhonePreview.svelte';
 	import { DEFAULT_REPORT_LIMIT, moreReportsMailto } from '@redports/core';
 
@@ -114,6 +115,12 @@
 			<li>Live figures, daily notifications and Telegram are all included.</li>
 			<li>No card needed to sign up.</li>
 		</ul>
+		<div class="own-copy">
+			<p class="prose">
+				Rather run your own copy? The code is on GitHub, free for you or your organisation to set up yourselves.
+			</p>
+			<GitHubButton />
+		</div>
 	</div>
 </section>
 
@@ -314,6 +321,21 @@
 	.free-points a {
 		color: var(--color-accent);
 		font-weight: 600;
+	}
+
+	.own-copy {
+		margin-top: var(--space-10);
+		padding-top: var(--space-8);
+		border-top: 1px solid var(--color-border);
+		max-width: 56ch;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-4);
+	}
+
+	.own-copy .prose {
+		margin-top: 0;
 	}
 
 	.cta-section {
