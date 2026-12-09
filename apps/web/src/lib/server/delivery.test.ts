@@ -33,6 +33,8 @@ function setup(options: {
   logRows?: Array<{ channel: string | null; summary: string | null; metadata: unknown }>;
   logError?: boolean;
   saveError?: boolean;
+  /** claim_report_added result per channel (default: claimed). */
+  claims?: Partial<Record<"push" | "telegram", boolean>>;
 }) {
   const saved = {
     id: REPORT_ID,
@@ -60,6 +62,10 @@ function setup(options: {
       return options.logError
         ? { data: null, error: { message: "down", code: "500" } }
         : { data: options.logRows ?? [], error: null };
+    }
+    if (call.op === "rpc" && call.table === "claim_report_added") {
+      const channel = (call.values as { p_channel: "push" | "telegram" }).p_channel;
+      return { data: options.claims?.[channel] ?? true, error: null };
     }
     return undefined;
   });
@@ -213,6 +219,13 @@ describe("saveDeliverySettings", () => {
     expect(t.queue.send).not.toHaveBeenCalled();
   });
 
+  it("queues only the channels it could claim", async () => {
+    const t = setup({ pushDeviceCount: 1, telegramLinked: true, claims: { push: false } });
+    const result = await saveDeliverySettings(t.context(), settings({ pushEnabled: true, telegramEnabled: true }));
+    expect(result.ok && result.reportAddedQueued).toEqual(["telegram"]);
+    expect(t.queue.send).toHaveBeenCalledWith(expect.objectContaining({ channels: ["telegram"] }));
+  });
+
   it("does not queue again when the channel already had the message", async () => {
     const t = setup({
       pushDeviceCount: 1,
@@ -268,6 +281,28 @@ describe("channelReadyForReport", () => {
     const t = setup({ saved: { telegram_enabled: true }, telegramLinked: true });
     expect(await channelReadyForReport(t.context(), "telegram")).toEqual({ ok: true, queued: true });
     expect(t.queue.send).toHaveBeenCalledWith(expect.objectContaining({ channels: ["telegram"] }));
+  });
+
+  it("claims each channel before queueing, so repeated calls queue once", async () => {
+    const t = setup({ saved: { telegram_enabled: true }, telegramLinked: true, claims: { telegram: false } });
+    expect(await channelReadyForReport(t.context(), "telegram")).toEqual({ ok: true, queued: false });
+    expect(t.admin.calls.find((call) => call.table === "claim_report_added")).toMatchObject({
+      op: "rpc",
+      values: { p_report_id: REPORT_ID, p_channel: "telegram", p_min_interval_seconds: 60 },
+    });
+    expect(t.queue.send).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the claim errors", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const t = setup({ saved: { telegram_enabled: true }, telegramLinked: true });
+    const admin = createSupabaseStub((call) =>
+      call.op === "rpc" ? { data: null, error: { message: "down", code: "500" } } : { data: [], error: null },
+    );
+    const result = await channelReadyForReport({ ...t.context(), admin: admin.client }, "telegram");
+    expect(result).toEqual({ ok: true, queued: false });
+    expect(t.queue.send).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it("does nothing for a channel the report has off", async () => {

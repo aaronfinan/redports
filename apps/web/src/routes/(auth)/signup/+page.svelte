@@ -46,8 +46,6 @@
 		mode="signup"
 		error={form?.error}
 		email={form?.email ?? ''}
-		magicLinkSent={form?.magicLinkSent ?? false}
-		magicLinkEmail={form?.email}
 		{captcha}
 	/>
 {/if}

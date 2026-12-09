@@ -13,14 +13,14 @@ export type TipThanksState = "paid" | "processing" | "not_completed" | "unknown"
  * Reads the Checkout Session from Stripe to show the right message. It
  * records nothing: the Stripe webhook records the tip.
  */
-export const load: PageServerLoad = async ({ url, locals, platform }) => {
-  if (!tipsEnabled(platform)) error(404, "Not found");
+export const load: PageServerLoad = async ({ url, locals }) => {
+  if (!tipsEnabled()) error(404, "Not found");
   const sessionId = url.searchParams.get("session_id") ?? "";
   const unknown = { state: "unknown" as TipThanksState, amount: null, currency: null, monthly: false };
   if (!SESSION_ID_PATTERN.test(sessionId)) return unknown;
 
   try {
-    const env = requireEnv(platform, ["STRIPE_SECRET_KEY"]);
+    const env = requireEnv(["STRIPE_SECRET_KEY"]);
     const session = await createStripeClient(env).checkout.sessions.retrieve(sessionId);
 
     // Only the person who started it sees the amount.

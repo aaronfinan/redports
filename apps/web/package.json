@@ -25,17 +25,17 @@
 		"stripe": "^17.5.0"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^4.20260701.1",
-		"@sveltejs/adapter-cloudflare": "^7.2.9",
-		"@sveltejs/kit": "^2.63.0",
-		"@sveltejs/vite-plugin-svelte": "^7.1.2",
+		"@cloudflare/workers-types": "^5.20261207.1",
+		"@sveltejs/adapter-cloudflare": "^9.1.0",
+		"@sveltejs/kit": "^3.5.2",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@types/node": "^26.0.1",
 		"fake-indexeddb": "^6.2.9",
-		"svelte": "^5.56.1",
-		"svelte-check": "^4.6.0",
-		"typescript": "^5.7.3",
-		"vite": "^6.0.7",
-		"vitest": "^3.2.7",
-		"wrangler": "^4.106.0"
+		"svelte": "^5.60.2",
+		"svelte-check": "^4.7.9",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.2",
+		"vitest": "^4.1.12",
+		"wrangler": "^4.171.1"
 	}
 }

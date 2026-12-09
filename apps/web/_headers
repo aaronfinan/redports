@@ -1,0 +1,9 @@
+# Baseline security headers for the static files (offline page, service
+# worker, manifest, icons). Pages the app renders set their own, stricter
+# headers in src/lib/server/security.ts.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'

@@ -44,20 +44,22 @@ supabase link --project-ref <your-project-ref>
 supabase db push
 ```
 
-That runs `supabase/migrations/0001_init.sql`: every table, the daily-send view, the functions, row level security and grants. `supabase/seed.sql` has a few example currency overrides for Red61 hostnames. You don't need them, because currency is worked out from the hostname anyway.
+That runs everything in `supabase/migrations/`, in order: every table, the daily-send view, the functions, row level security and grants. `supabase/seed.sql` has a few example currency overrides for Red61 hostnames. You don't need them, because currency is worked out from the hostname anyway.
 
 In the Supabase dashboard:
 
-1. **Authentication → URL Configuration.** Site URL is your address. Add `https://<your-address>/auth/callback` and `https://<your-address>/**` to the redirect URLs.
-2. **Authentication → Emails → SMTP.** Supabase's built-in email is heavily rate-limited, so plug in your own provider. Anything that speaks SMTP will do. `supabase/config.toml` shows the settings used with Cloudflare Email Service if you want a starting point.
-3. **Email templates.** Push the branded ones in `supabase/templates/`:
+1. **Authentication → URL Configuration.** Site URL is your address. Add `https://<your-address>/**` to the redirect URLs. Keep `localhost` addresses out of a live project's list.
+2. **Authentication → Sign In / Providers.** Set the minimum password length to 12 and require lowercase, uppercase letters and digits, so Supabase matches the rule the sign-up form checks. Turn on secure password change. If your copy is just for you, turn off sign-ups once your account exists.
+3. **Authentication → Emails → Notifications.** Turn on the emails for a changed password, a changed email address and an added or removed authenticator app, so people hear about changes to their account.
+4. **Authentication → Emails → SMTP.** Supabase's built-in email is heavily rate-limited, so plug in your own provider. Anything that speaks SMTP will do. `supabase/config.toml` shows the settings used with Cloudflare Email Service if you want a starting point.
+5. **Email templates.** Push the branded ones in `supabase/templates/`:
 
    ```bash
    SUPABASE_ACCESS_TOKEN=... SUPABASE_PROJECT_REF=... node scripts/sync-supabase-email-templates.mjs
    ```
 
    Make a personal access token at supabase.com/dashboard/account/tokens.
-4. **Keys.** Copy the project URL, the publishable (anon) key and the secret (service role) key. You'll need all three in a minute. The secret key is server-only. Never put it in `.env` or anywhere the browser can see.
+6. **Keys.** Copy the project URL, the publishable (anon) key and the secret (service role) key. You'll need all three in a minute. The secret key is server-only. Never put it in `.env` or anywhere the browser can see.
 
 ## 4. Set up Cloudflare
 

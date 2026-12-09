@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CAPTCHA_ERROR_MESSAGE, isCaptchaError } from "$lib/server/captcha";
+import { decodePathname } from "$lib/server/security";
 
 /** Accept only same-origin relative paths for post-auth redirects. */
 export function sanitizeLocalRedirect(path: string | null | undefined, defaultPath = "/dashboard"): string {
@@ -16,7 +17,14 @@ export function sanitizeLocalRedirect(path: string | null | undefined, defaultPa
     if (parsed.origin !== "http://local.invalid") {
       return defaultPath;
     }
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const result = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    // Dot segments are resolved by the parser, so "/..//evil.com" or
+    // "/%2e//evil.com" come out as "//evil.com": a protocol-relative URL
+    // that browsers would follow to another site.
+    if (result.startsWith("//") || result.startsWith("/\\")) {
+      return defaultPath;
+    }
+    return result;
   } catch {
     return defaultPath;
   }
@@ -24,11 +32,6 @@ export function sanitizeLocalRedirect(path: string | null | undefined, defaultPa
 
 /** Where to send a user after onboarding. Redports is free: straight to the dashboard. */
 export const POST_ONBOARDING_PATH = "/dashboard";
-
-/** Builds the PKCE callback URL Supabase redirects to after OAuth / magic links. */
-export function authCallbackUrl(origin: string, next: string): string {
-  return `${origin}/auth/callback?next=${encodeURIComponent(next)}`;
-}
 
 /** Destination passed to signUp/resend; encoded as the `next` param in the confirm email link. */
 export function signupEmailRedirectTo(origin: string, next: string): string {
@@ -149,4 +152,116 @@ export async function signOutUser(options: {
     }
   }
   await supabase.auth.signOut({ scope });
+}
+
+/** Step-up page: a signed-in user with a verified second factor (authenticator app or passkey) uses it here. */
+export const TWO_FACTOR_PATH = "/two-factor";
+
+/** Where Account → Two-factor sign-in lives (enrol an authenticator app or passkey). */
+export const TWO_FACTOR_SETUP_PATH = "/dashboard/account?twoFactor=required#two-factor";
+
+/** After a backup code turned two-factor sign-in off: the account page says so. */
+export const BACKUP_CODE_RESET_PATH = "/dashboard/account?twoFactor=reset#two-factor";
+
+export function twoFactorStepUpPath(redirectTo: string): string {
+  return `${TWO_FACTOR_PATH}?redirectTo=${encodeURIComponent(sanitizeLocalRedirect(redirectTo))}`;
+}
+
+/**
+ * The `aal` claim of a Supabase access token. Only call this with a token
+ * that has already been checked with Supabase Auth (getUser), as
+ * safeGetSession does: the signature is not checked here.
+ */
+export function accessTokenAal(accessToken: string | null | undefined): "aal1" | "aal2" | null {
+  if (!accessToken) return null;
+  const payload = accessToken.split(".")[1];
+  if (!payload) return null;
+  try {
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { aal?: unknown };
+    return claims.aal === "aal1" || claims.aal === "aal2" ? claims.aal : null;
+  } catch {
+    return null;
+  }
+}
+
+type FactorLike = { status?: string; factor_type?: string };
+
+/** The account's first verified factor of a type, from getUser()'s factor list (never from a form). */
+export function verifiedFactorOfType<F extends FactorLike & { id: string }>(
+  user: { factors?: F[] | null } | null | undefined,
+  type: "totp" | "webauthn",
+): F | null {
+  return (user?.factors ?? []).find((factor) => factor.factor_type === type && factor.status === "verified") ?? null;
+}
+
+/** True when the user has finished setting up at least one second factor. */
+export function hasVerifiedFactor(user: { factors?: FactorLike[] | null } | null | undefined): boolean {
+  return (user?.factors ?? []).some((factor) => factor.status === "verified");
+}
+
+/**
+ * A signed-in user with a verified factor whose session hasn't passed the
+ * second step yet (a password-only sign-in). `user` must come from
+ * getUser(), so its factor list is current.
+ */
+export function needsTwoFactorStepUp(
+  session: { access_token: string } | null | undefined,
+  user: { factors?: FactorLike[] | null } | null | undefined,
+): boolean {
+  if (!session || !user) return false;
+  return hasVerifiedFactor(user) && accessTokenAal(session.access_token) !== "aal2";
+}
+
+/** Six digits, spaces ignored (authenticator apps often show "123 456"). */
+export function parseTotpCode(value: FormDataEntryValue | null): string | null {
+  const code = String(value ?? "").replace(/\s+/g, "");
+  return /^\d{6}$/.test(code) ? code : null;
+}
+
+/** Need a session (prefix match on the decoded path). */
+export const PROTECTED_PREFIXES = ["/dashboard", "/onboarding", "/admin", "/tip/", TWO_FACTOR_PATH] as const;
+/** Signed-in users are sent on to the dashboard. */
+export const AUTH_PAGES = ["/login", "/signup", "/forgot-password"] as const;
+
+export type RouteAccess =
+  | { kind: "continue" }
+  | { kind: "redirect"; location: string }
+  /** JSON endpoint called before the two-factor code was entered. */
+  | { kind: "refuse" };
+
+/**
+ * The hooks auth guard's decision for a request. `rawPath` is
+ * `event.url.pathname`, still percent-encoded: it's decoded here the way
+ * SvelteKit decodes it for routing, so `/%64ashboard` is guarded like
+ * `/dashboard`. A malformed encoding is treated as protected.
+ */
+export function routeAccess(rawPath: string, state: { signedIn: boolean; needsStepUp: boolean }): RouteAccess {
+  const path = decodePathname(rawPath);
+  const isProtected = path === null || PROTECTED_PREFIXES.some((prefix) => path.startsWith(prefix));
+  const isAuthPage = path !== null && AUTH_PAGES.some((prefix) => path.startsWith(prefix));
+  const returnPath = path ?? "/dashboard";
+
+  if (isProtected && !state.signedIn) {
+    return { kind: "redirect", location: `/login?redirectTo=${encodeURIComponent(returnPath)}` };
+  }
+
+  // An account with a second factor needs it before anything signed-in:
+  // pages go to the two-factor step, JSON endpoints are refused.
+  if (state.signedIn && state.needsStepUp) {
+    const isStepUpPage = path !== null && path.startsWith(TWO_FACTOR_PATH);
+    if (isProtected && !isStepUpPage) {
+      return { kind: "redirect", location: twoFactorStepUpPath(returnPath) };
+    }
+    if (path !== null && path.startsWith("/api/")) {
+      return { kind: "refuse" };
+    }
+  }
+
+  if (isAuthPage && state.signedIn) {
+    return { kind: "redirect", location: "/dashboard" };
+  }
+
+  return { kind: "continue" };
 }

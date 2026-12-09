@@ -7,6 +7,7 @@
 	import SignOutButton from '$lib/components/SignOutButton.svelte';
 	import TehoProductCredit from '$lib/components/TehoProductCredit.svelte';
 	import TelegramLinkPanel from '$lib/components/TelegramLinkPanel.svelte';
+	import TwoFactorSettings from '$lib/components/TwoFactorSettings.svelte';
 	import { storedDeviceId, unsubscribeThisDevice } from '$lib/client/push';
 	import { formatAge } from '$lib/live-report';
 	import { installState } from '$lib/install.svelte';
@@ -63,6 +64,20 @@
 		return value ? `Last notification ${formatAge(value)}` : 'No notifications sent yet';
 	}
 
+	const twoFactorNotice = $derived(
+		form?.passkeyAdded
+			? 'Passkey added.'
+			: form?.twoFactorEnabled
+				? 'Two-factor sign-in is on.'
+				: form?.twoFactorDisabled
+					? 'Two-factor sign-in is off.'
+					: form?.factorRemoved === 'totp'
+						? 'Authenticator app removed.'
+						: form?.factorRemoved === 'webauthn'
+							? 'Passkey removed.'
+							: undefined
+	);
+
 	function formatDate(value: string | null): string {
 		if (!value) return '—';
 		return new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
@@ -111,6 +126,19 @@
 			</button>
 		</form>
 	{/if}
+
+	<h3 id="two-factor" class="sub-heading two-factor-heading">Two-factor sign-in</h3>
+	<TwoFactorSettings
+		totpFactors={data.totpFactors}
+		passkeyFactors={data.passkeyFactors}
+		backupCodesLeft={data.backupCodesLeft}
+		required={data.twoFactorRequired}
+		reset={data.twoFactorReset}
+		enroll={form?.enroll}
+		backupCodes={form?.backupCodes}
+		error={form?.twoFactorError ?? form?.passkeyError ?? form?.backupCodesError}
+		notice={twoFactorNotice}
+	/>
 </section>
 
 <section id="notifications" class="panel section-block notify-section" aria-labelledby="notifications-heading">
@@ -631,6 +659,12 @@
 	.sub-heading {
 		font-size: var(--text-base);
 		margin: var(--space-6) 0 var(--space-3);
+	}
+
+	.two-factor-heading {
+		scroll-margin-top: var(--space-8);
+		padding-top: var(--space-5);
+		border-top: 1px solid var(--color-border);
 	}
 
 	.notify-section h2 + .sub-heading {

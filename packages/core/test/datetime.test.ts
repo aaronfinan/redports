@@ -214,6 +214,19 @@ describe("daily update schedule", () => {
     // ...but still counts for the 14th.
     expect(isDailyUpdateDue({ ...schedule, lastDailyCheckAt, now: new Date("2026-08-14T22:50:00.000Z") })).toBe(false);
   });
+
+  it("waits while a failed attempt is backing off", () => {
+    const schedule = { dailyUpdateTime: "06:00", dailyUpdateTimeZone: "UTC", lastDailyCheckAt: null };
+    const now = new Date("2026-08-15T07:00:00.000Z");
+    expect(isDailyUpdateDue({ ...schedule, nextAttemptAt: "2026-08-15T07:10:00.000Z", now })).toBe(false);
+    expect(isDailyUpdateDue({ ...schedule, nextAttemptAt: "2026-08-15T07:00:00.000Z", now })).toBe(true);
+    expect(isDailyUpdateDue({ ...schedule, nextAttemptAt: "2026-08-15T06:50:00.000Z", now })).toBe(true);
+    expect(isDailyUpdateDue({ ...schedule, nextAttemptAt: null, now })).toBe(true);
+    // Backoff never makes a report due that otherwise isn't.
+    expect(
+      isDailyUpdateDue({ ...schedule, lastDailyCheckAt: "2026-08-15T06:02:00.000Z", nextAttemptAt: null, now }),
+    ).toBe(false);
+  });
 });
 
 describe("daily update slots", () => {

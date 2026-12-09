@@ -40,7 +40,10 @@ export const actions: Actions = {
     const id = String(form.get("id") ?? "");
 
     const { error } = await locals.supabase.from("reports").delete().eq("id", id).eq("user_id", locals.user!.id);
-    if (error) return fail(400, { error: error.message });
+    if (error) {
+      console.error(`Report ${id}: delete failed (${error.code ?? "unknown"}).`);
+      return fail(400, { error: "Couldn't delete the report. Try again." });
+    }
     return { success: true };
   },
 };

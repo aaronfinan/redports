@@ -369,15 +369,22 @@ export function groupTimeZones(now: Date = new Date()): TimeZoneGroup[] {
 
 /**
  * True when a daily check should run: local time has reached the scheduled
- * time of day, and no check has been recorded yet on that local calendar day.
+ * time of day, no check has been recorded yet on that local calendar day,
+ * and a failed attempt isn't backing off (`nextAttemptAt` still ahead;
+ * claim_daily_check enforces the same).
  */
 export function isDailyUpdateDue(input: {
   dailyUpdateTime: string;
   dailyUpdateTimeZone: string;
   lastDailyCheckAt: string | Date | null;
+  nextAttemptAt?: string | Date | null;
   now?: Date;
 }): boolean {
   const now = input.now ?? new Date();
+  if (input.nextAttemptAt != null && input.nextAttemptAt !== "") {
+    const next = input.nextAttemptAt instanceof Date ? input.nextAttemptAt : new Date(input.nextAttemptAt);
+    if (!Number.isNaN(next.getTime()) && next.getTime() > now.getTime()) return false;
+  }
   const scheduled = parseTimeToMinutes(input.dailyUpdateTime);
   const localMinutes = minutesSinceMidnightInTimeZone(now, input.dailyUpdateTimeZone);
   if (scheduled == null || localMinutes == null || localMinutes < scheduled) return false;

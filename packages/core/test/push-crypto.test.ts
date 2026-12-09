@@ -46,8 +46,11 @@ async function decrypt(body: Uint8Array, uaPublic: Uint8Array, uaPrivateJwk: Jso
   const plain = new Uint8Array(
     await crypto.subtle.decrypt({ name: "AES-GCM", iv: toArrayBuffer(nonce) }, key, toArrayBuffer(ciphertext)),
   );
-  expect(plain[plain.length - 1]).toBe(2);
-  return new TextDecoder().decode(plain.slice(0, -1));
+  // RFC 8188: strip trailing zero padding, then the 0x02 delimiter.
+  let end = plain.length - 1;
+  while (end >= 0 && plain[end] === 0) end--;
+  expect(plain[end]).toBe(2);
+  return new TextDecoder().decode(plain.slice(0, end));
 }
 
 describe("encryptPushPayload (RFC 8291)", () => {
@@ -58,6 +61,7 @@ describe("encryptPushPayload (RFC 8291)", () => {
       {
         salt: base64UrlDecode(RFC.salt),
         senderKeys: { publicKey: base64UrlDecode(RFC.asPublic), privateKey: base64UrlDecode(RFC.asPrivate) },
+        padToMultipleOf: 0,
       },
     );
     expect(RFC.body).toHaveLength(192);
@@ -81,6 +85,38 @@ describe("encryptPushPayload (RFC 8291)", () => {
     // Header: 4096 record size, 65-byte key id.
     expect(new DataView(first.buffer, first.byteOffset).getUint32(16)).toBe(4096);
     expect(first[20]).toBe(65);
+  });
+
+  it("pads every payload to a fixed-size bucket that the receiver strips", async () => {
+    const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
+      "deriveBits",
+    ])) as CryptoKeyPair;
+    const uaPublic = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
+    const uaJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+    const auth = crypto.getRandomValues(new Uint8Array(16));
+    const keys = { p256dh: base64UrlEncode(uaPublic), auth: base64UrlEncode(auth) };
+    const overhead = 16 + 4 + 1 + 65 + 16; // header + key id + tag
+
+    const short = await encryptPushPayload(utf8("hi"), keys);
+    const longer = await encryptPushPayload(utf8("x".repeat(900)), keys);
+    expect(short.byteLength).toBe(1024 + overhead);
+    expect(longer.byteLength).toBe(short.byteLength);
+    expect(await decrypt(short, uaPublic, uaJwk, auth)).toBe("hi");
+    expect(await decrypt(longer, uaPublic, uaJwk, auth)).toBe("x".repeat(900));
+
+    // A payload ending in NUL bytes survives: only zeros after the 0x02 are padding.
+    const nulTail = await encryptPushPayload(utf8("a\0\0"), keys);
+    expect(await decrypt(nulTail, uaPublic, uaJwk, auth)).toBe("a\0\0");
+
+    expect((await encryptPushPayload(utf8("y".repeat(1500)), keys)).byteLength).toBe(2048 + overhead);
+
+    // The largest payload push/payload.ts allows still fits in 4096 bytes.
+    const max = await encryptPushPayload(new Uint8Array(3072).fill(0x41), keys);
+    expect(max.byteLength).toBeLessThanOrEqual(4096);
+    expect(await decrypt(max, uaPublic, uaJwk, auth)).toBe("A".repeat(3072));
+
+    // Padding off: just plaintext + delimiter.
+    expect((await encryptPushPayload(utf8("hi"), keys, { padToMultipleOf: 0 })).byteLength).toBe(3 + overhead);
   });
 
   it("rejects malformed subscription keys", async () => {

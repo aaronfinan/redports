@@ -225,17 +225,40 @@ describe("handleTipEvent", () => {
     expect(calls.filter((call) => call.table === "tips")).toHaveLength(0);
   });
 
-  it("updates a monthly tip on subscription changes, and ignores other subscriptions", async () => {
+  it("updates a monthly tip on subscription changes from the subscription Stripe has now", async () => {
     const { deps: d, calls } = deps();
-    expect(
-      await handleTipEvent(d, event("customer.subscription.deleted", { ...subscription, status: "canceled", ended_at: 1_797_000_000 })),
-    ).toBe("updated_monthly");
+    const canceled = { ...subscription, status: "canceled", ended_at: 1_797_000_000 } as unknown as Stripe.Subscription;
+    d.retrieveSubscription.mockResolvedValue(canceled);
+    expect(await handleTipEvent(d, event("customer.subscription.deleted", canceled))).toBe("updated_monthly");
+    expect(d.retrieveSubscription).toHaveBeenCalledWith("sub_1");
     expect(calls.find((call) => call.op === "upsert")!.values).toMatchObject({ status: "canceled" });
+  });
 
+  it("doesn't let a stale \"updated\" event undo a cancellation", async () => {
+    const { deps: d, calls } = deps((call) =>
+      call.table === "monthly_tips" && call.op === "select" ? { data: { user_id: USER }, error: null } : undefined,
+    );
+    // The payload still says active; Stripe now says canceled.
+    d.retrieveSubscription.mockResolvedValue({
+      ...subscription,
+      status: "canceled",
+      ended_at: 1_797_000_000,
+    } as unknown as Stripe.Subscription);
+    expect(await handleTipEvent(d, event("customer.subscription.updated", subscription))).toBe("updated_monthly");
+    expect(calls.find((call) => call.op === "upsert")!.values).toMatchObject({
+      status: "canceled",
+      user_id: USER,
+      ended_at: new Date(1_797_000_000 * 1000).toISOString(),
+    });
+  });
+
+  it("ignores other subscriptions without asking Stripe", async () => {
     const other = deps();
     expect(
       await handleTipEvent(other.deps, event("customer.subscription.updated", { ...subscription, metadata: {} })),
     ).toBe("ignored");
+    expect(other.deps.retrieveSubscription).not.toHaveBeenCalled();
+    expect(other.calls.some((call) => call.op === "upsert")).toBe(false);
   });
 
   it("ignores unrelated event types", async () => {

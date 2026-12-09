@@ -5,7 +5,8 @@
  *     payment mode      -> insert a one-off row into tips
  *     subscription mode -> upsert monthly_tips, and record the first month
  * - invoice.paid for a monthly tip -> insert a monthly row into tips
- * - customer.subscription.updated / .deleted -> update monthly_tips
+ * - customer.subscription.updated / .deleted -> update monthly_tips from the
+ *     subscription as Stripe has it now (re-fetched, not the event payload)
  *
  * Every write is idempotent on a unique Stripe ID (checkout session,
  * invoice, subscription), so a retried or out-of-order event can't record a
@@ -224,16 +225,25 @@ async function handleInvoicePaid(deps: TipWebhookDeps, invoice: Stripe.Invoice):
   return "recorded_invoice";
 }
 
+/**
+ * customer.subscription.updated / .deleted. Stripe doesn't promise event
+ * order, so the payload may be older than what's already stored (an
+ * "updated" arriving after the cancellation). The payload only names the
+ * subscription; its current state is fetched from Stripe and written.
+ */
 async function handleSubscriptionChange(
   deps: TipWebhookDeps,
-  subscription: Stripe.Subscription,
+  payload: Stripe.Subscription,
 ): Promise<TipEventOutcome> {
   const { supabase } = deps;
   const { data: known } = await supabase
     .from("monthly_tips")
     .select("user_id")
-    .eq("stripe_subscription_id", subscription.id)
+    .eq("stripe_subscription_id", payload.id)
     .maybeSingle();
+  if (!known && payload.metadata?.kind !== "tip") return "ignored";
+
+  const subscription = await deps.retrieveSubscription(payload.id);
   if (!known && subscription.metadata?.kind !== "tip") return "ignored";
 
   const userId = userIdFrom(

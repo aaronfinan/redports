@@ -26,6 +26,18 @@ export async function fetchRed61Report(
   password: string,
   init?: { signal?: AbortSignal },
 ): Promise<string> {
+  // Red61 reports are served on the default HTTPS port. The URL parser drops
+  // an explicit ":443", so any port left is non-standard: refuse it.
+  let port: string;
+  try {
+    port = new URL(shareableLink).port;
+  } catch {
+    throw new Red61FetchError("Invalid URL.", undefined, true);
+  }
+  if (port !== "") {
+    throw new Red61FetchError("Red61 links can't use a custom port.", undefined, true);
+  }
+
   const credentials = base64Encode(`${username}:${password}`);
 
   try {

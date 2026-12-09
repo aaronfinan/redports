@@ -15,7 +15,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto, invalidateAll } from '$app/navigation';
-	import { PUBLIC_VAPID_PUBLIC_KEY } from '$env/static/public';
+	import { PUBLIC_VAPID_PUBLIC_KEY } from '$app/env/public';
 	import {
 		formatDailyUpdateClock,
 		formatTimeZoneAbbreviation,

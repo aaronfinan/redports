@@ -13,14 +13,12 @@ NC='\033[0m'
 
 echo -e "${BLUE}🤖 Setting up Redports Telegram bot profile photo...${NC}"
 
-# Load environment variables from .dev.vars
+# Read only TELEGRAM_BOT_TOKEN: from the environment if it's set there,
+# otherwise from apps/web/.dev.vars. Nothing else in that file is loaded.
 ENV_FILE="apps/web/.dev.vars"
-if [ -f "$ENV_FILE" ]; then
-    export $(grep -v '^#' "$ENV_FILE" | xargs)
-    echo -e "${GREEN}✅ Loaded environment variables from $ENV_FILE${NC}"
-else
-    echo -e "${RED}❌ Environment file not found: $ENV_FILE${NC}"
-    exit 1
+if [ -z "$TELEGRAM_BOT_TOKEN" ] && [ -f "$ENV_FILE" ]; then
+    TELEGRAM_BOT_TOKEN=$(grep -E '^TELEGRAM_BOT_TOKEN=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//')
+    echo -e "${GREEN}✅ Read TELEGRAM_BOT_TOKEN from $ENV_FILE${NC}"
 fi
 
 # Check for bot token
@@ -39,7 +37,8 @@ fi
 echo -e "${BLUE}📸 Using logo: $LOGO_PATH${NC}"
 
 # Convert PNG to JPG (required for static profile photos)
-TEMP_JPG="/tmp/redports-bot-avatar.jpg"
+TEMP_JPG=$(mktemp "${TMPDIR:-/tmp}/redports-bot-avatar.XXXXXX.jpg")
+trap 'rm -f "$TEMP_JPG"' EXIT
 echo -e "${BLUE}🔄 Converting PNG to JPG format...${NC}"
 magick "$LOGO_PATH" -quality 95 "$TEMP_JPG"
 
@@ -49,7 +48,9 @@ echo -e "${BLUE}📏 Logo size: $LOGO_SIZE${NC}"
 
 # Test bot connection first
 echo -e "${BLUE}🔍 Testing bot connection...${NC}"
-BOT_INFO=$(curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getMe")
+# The URL holds the token, so it goes to curl on stdin (-K -), not on the
+# command line where other users on this machine could see it.
+BOT_INFO=$(printf 'url = "https://api.telegram.org/bot%s/getMe"\n' "$TELEGRAM_BOT_TOKEN" | curl -s -K -)
 BOT_OK=$(echo "$BOT_INFO" | grep -o '"ok":true' || echo "")
 
 if [ -z "$BOT_OK" ]; then
@@ -65,14 +66,9 @@ echo -e "${GREEN}✅ Connected to bot: @$BOT_USERNAME ($BOT_NAME)${NC}"
 echo -e "${BLUE}🎨 Setting bot profile photo with new API format...${NC}"
 
 # Use curl with proper JSON body and multipart file
-RESPONSE=$(curl -s -X POST \
-    -H "Content-Type: multipart/form-data" \
+RESPONSE=$(printf 'url = "https://api.telegram.org/bot%s/setMyProfilePhoto"\n' "$TELEGRAM_BOT_TOKEN" | curl -s -K - -X POST \
     -F "bot_avatar=@$TEMP_JPG" \
-    -F 'photo={"type":"static","photo":"attach://bot_avatar"}' \
-    "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setMyProfilePhoto")
-
-# Clean up temp file
-rm -f "$TEMP_JPG"
+    -F 'photo={"type":"static","photo":"attach://bot_avatar"}')
 
 # Check if the request was successful
 SUCCESS=$(echo "$RESPONSE" | grep -o '"ok":true' || echo "")

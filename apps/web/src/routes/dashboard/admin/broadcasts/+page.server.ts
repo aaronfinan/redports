@@ -4,9 +4,9 @@ import { getAdminSupabase, requireAdmin } from "$lib/server/admin/auth";
 import { requireEnv } from "$lib/server/env";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals, url, platform }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
   await requireAdmin(locals.supabase, locals.user!.id);
-  const supabase = getAdminSupabase(platform);
+  const supabase = getAdminSupabase();
   const broadcasts = await listBroadcasts(supabase);
 
   const selectedId = url.searchParams.get("id");
@@ -19,10 +19,10 @@ export const load: PageServerLoad = async ({ locals, url, platform }) => {
 };
 
 export const actions: Actions = {
-  sendBroadcast: async ({ request, locals, platform }) => {
+  sendBroadcast: async ({ request, locals }) => {
     const admin = await requireAdmin(locals.supabase, locals.user!.id);
-    const env = requireEnv(platform, ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "BROADCAST_QUEUE"]);
-    const supabase = getAdminSupabase(platform);
+    const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "BROADCAST_QUEUE"]);
+    const supabase = getAdminSupabase();
     const form = await request.formData();
     const title = String(form.get("title") ?? "");
     const message = String(form.get("message") ?? "");

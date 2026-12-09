@@ -1,10 +1,10 @@
-import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from "$env/static/public";
-import { dev } from "$app/environment";
+import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from "$app/env/public";
+import { dev } from "$app/env";
 import { createServerClient, type SetAllCookies } from "@supabase/ssr";
-import type { Handle, HandleServerError } from "@sveltejs/kit";
-import { sequence } from "@sveltejs/kit/hooks";
+import { sequence, type Handle, type HandleServerError } from "@sveltejs/kit/hooks";
 import { isBillingCurrency, PRICING_CURRENCY_COOKIE } from "@redports/core";
 import { resolvePricingCurrency } from "$lib/server/pricing-locale";
+import { needsTwoFactorStepUp, routeAccess } from "$lib/server/auth";
 import {
   applySecurityHeaders,
   GENERIC_ERROR_MESSAGE,
@@ -13,12 +13,10 @@ import {
   sanitizedErrorLog,
 } from "$lib/server/security";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/onboarding", "/admin", "/tip/"];
-const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
-
 const supabaseHandle: Handle = async ({ event, resolve }) => {
   event.locals.requestId = requestIdFrom(event.request.headers);
   event.locals.setCookieHeaders = [];
+  event.locals.supabaseAuth = { url: PUBLIC_SUPABASE_URL, anonKey: PUBLIC_SUPABASE_ANON_KEY };
 
   event.locals.supabase = createServerClient(PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, {
     // Only the server reads the session (there is no browser Supabase
@@ -67,27 +65,36 @@ const supabaseHandle: Handle = async ({ event, resolve }) => {
   });
 };
 
+/**
+ * Session and two-factor checks for every request (see routeAccess). The
+ * path is decoded before matching, so encoded paths can't skip it.
+ */
 const authGuardHandle: Handle = async ({ event, resolve }) => {
-  const path = event.url.pathname;
-  const isProtected = PROTECTED_PREFIXES.some((prefix) => path.startsWith(prefix));
-  const isAuthPage = AUTH_PAGES.some((prefix) => path.startsWith(prefix));
+  const rawPath = event.url.pathname;
+  const access = routeAccess(rawPath, {
+    signedIn: Boolean(event.locals.session),
+    needsStepUp: needsTwoFactorStepUp(event.locals.session, event.locals.user),
+  });
 
-  // Returned rather than thrown, so the security headers and any session
-  // cookie changes still go out with the redirect.
-  const redirectTo = (location: string) =>
-    hookRedirect({
-      location,
-      pathname: path,
+  if (access.kind === "redirect") {
+    // Returned rather than thrown, so the security headers and any session
+    // cookie changes still go out with the redirect.
+    return hookRedirect({
+      location: access.location,
+      pathname: rawPath,
       isDataRequest: event.isDataRequest,
       setCookies: event.locals.setCookieHeaders,
     });
-
-  if (isProtected && !event.locals.session) {
-    return redirectTo(`/login?redirectTo=${encodeURIComponent(path)}`);
   }
 
-  if (isAuthPage && event.locals.session) {
-    return redirectTo("/dashboard");
+  if (access.kind === "refuse") {
+    const response = new Response(JSON.stringify({ error: "Finish two-factor sign-in first." }), {
+      status: 403,
+      headers: { "content-type": "application/json" },
+    });
+    for (const cookie of event.locals.setCookieHeaders) response.headers.append("set-cookie", cookie);
+    applySecurityHeaders(response.headers, rawPath);
+    return response;
   }
 
   return resolve(event);
@@ -101,7 +108,9 @@ const securityHeadersHandle: Handle = async ({ event, resolve }) => {
 
 const pricingLocaleHandle: Handle = async ({ event, resolve }) => {
   const queryCurrency = event.url.searchParams.get("currency");
-  event.locals.pricingCurrency = resolvePricingCurrency(event.platform?.cf?.country, {
+  // Cloudflare's request properties are on the request in SvelteKit 3.
+  const country = (event.request as Request & { cf?: { country?: string } }).cf?.country;
+  event.locals.pricingCurrency = resolvePricingCurrency(country, {
     query: queryCurrency,
     cookie: event.cookies.get(PRICING_CURRENCY_COOKIE),
   });
@@ -129,9 +138,14 @@ export const handle: Handle = sequence(
  * the message or stack (PostgREST errors can echo row contents), and show
  * the user a generic message. The request ID goes back with the error so a
  * page can show it for support.
+ *
+ * SvelteKit 3 also calls this for errors thrown with `error()` (kind "app").
+ * Those keep their own status and message, as before.
  */
-export const handleError: HandleServerError = ({ error, event, status }) => {
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+  if (kind === "app") return;
   const requestId = event.locals.requestId ?? requestIdFrom(event.request.headers);
+  const status = kind === "unknown" ? 500 : error.status;
   if (status === 404) {
     return { message: "Page not found.", requestId };
   }

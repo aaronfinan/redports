@@ -1,7 +1,6 @@
 import {
   buildReportPushPayload,
   buildTestPushPayload,
-  decryptSecret,
   detectCurrency,
   fetchRed61Report,
   formatReportAddedMessage,
@@ -12,6 +11,7 @@ import {
   type CurrencyInfo,
 } from "@redports/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { decryptReportPassword } from "./credentials";
 import type { Env } from "./env";
 import { sendToUserDevices, type PushFanOutResult, type PushSender } from "./push-fanout";
 import { createTelegramSender, type TelegramSender, type TelegramSendResult } from "./telegram-send";
@@ -112,9 +112,17 @@ export async function processPushSend(
     profile.telegram_linked_at != null;
   if (!wantPush && !wantTelegram) return "ack";
 
+  let password: string;
+  try {
+    password = await decryptReportPassword(supabase, env, report);
+  } catch (err) {
+    // A wrong key or a damaged/moved ciphertext: a retry can't fix it.
+    console.error(`${label}: stored password couldn't be decrypted (${err instanceof Error ? err.name : "unknown"}).`);
+    return "ack";
+  }
+
   let parsed: ReturnType<typeof parseRed61Report>;
   try {
-    const password = await decryptSecret(report.red61_password_encrypted, env.CRED_ENCRYPTION_KEY);
     parsed = parseRed61Report(await fetchRed61Report(report.shareable_link, report.red61_username, password));
   } catch (err) {
     if (err instanceof Red61FetchError && (err.status === 401 || err.status === 403)) {
@@ -125,8 +133,10 @@ export async function processPushSend(
       return "ack";
     }
     // A refused link (Red61FetchError.unsafeUrl) has no status either, but
-    // a retry can't fix it; network errors and HTTP failures can recover.
-    const retryable = err instanceof Red61FetchError && !err.unsafeUrl;
+    // a retry can't fix it, nor can a link that's gone (404/410); network
+    // errors and other HTTP failures can recover.
+    const retryable =
+      err instanceof Red61FetchError && !err.unsafeUrl && err.status !== 404 && err.status !== 410;
     console.error(`${label}: Red61 fetch failed (${err instanceof Error ? err.name : "unknown"}).`);
     return retryable ? "retry" : "ack";
   }
@@ -136,33 +146,49 @@ export async function processPushSend(
   const visible = { showSold: profile.notify_show_sold !== false, showGross: profile.notify_show_gross !== false };
   const fetchedAt = new Date().toISOString();
 
+  // Each channel catches its own errors: a throw here would retry the whole
+  // message and resend a channel that already got through.
   const [push, telegram] = await Promise.all([
     wantPush
-      ? (async (): Promise<PushFanOutResult> =>
-          sendToUserDevices(
-            supabase,
-            env,
-            report.user_id,
-            buildReportPushPayload({
-              kind: "report_added",
-              siteUrl: env.SITE_URL,
-              userId: report.user_id,
-              reportId: report.id,
-              reportName: report.name,
-              totals,
-              currency,
-              fetchedAt,
-              timeZone: report.daily_update_timezone,
-              settings: visible,
-            }),
-            { topic: await pushTopic(report.id), send: deps.sendPush, label },
-          ))()
+      ? (async (): Promise<PushFanOutResult> => {
+          try {
+            return await sendToUserDevices(
+              supabase,
+              env,
+              report.user_id,
+              buildReportPushPayload({
+                kind: "report_added",
+                siteUrl: env.SITE_URL,
+                userId: report.user_id,
+                reportId: report.id,
+                reportName: report.name,
+                totals,
+                currency,
+                fetchedAt,
+                timeZone: report.daily_update_timezone,
+                settings: visible,
+              }),
+              { topic: await pushTopic(report.id), send: deps.sendPush, label },
+            );
+          } catch (err) {
+            // E.g. a VAPID key that won't load. Nothing was pushed.
+            console.error(`${label}: push send threw (${err instanceof Error ? err.name : "unknown"}).`);
+            return { status: "retryable", sent: 0, failed: 0, gone: 0 };
+          }
+        })()
       : Promise.resolve(null),
     wantTelegram
-      ? (deps.sendTelegram ?? createTelegramSender(env))(
-          profile.telegram_chat_id!,
-          formatReportAddedMessage(report.name, totals, currency, visible),
-        )
+      ? (async (): Promise<TelegramSendResult> => {
+          try {
+            return await (deps.sendTelegram ?? createTelegramSender(env))(
+              profile.telegram_chat_id!,
+              formatReportAddedMessage(report.name, totals, currency, visible),
+            );
+          } catch (err) {
+            console.error(`${label}: Telegram send threw (${err instanceof Error ? err.name : "unknown"}).`);
+            return { status: "retryable", error: "Telegram send threw" };
+          }
+        })()
       : Promise.resolve<TelegramSendResult | null>(null),
   ]);
 

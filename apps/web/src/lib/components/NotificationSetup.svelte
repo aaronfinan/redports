@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { PUBLIC_VAPID_PUBLIC_KEY } from '$env/static/public';
+	import { PUBLIC_VAPID_PUBLIC_KEY } from '$app/env/public';
 	import { requestPersistentStorage } from '$lib/client/history';
 	import {
 		currentPermission,

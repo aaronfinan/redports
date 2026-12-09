@@ -1,7 +1,7 @@
 import { buildBroadcastPushPayload, TelegramClient, isRetryableBroadcastError } from "@redports/core";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Env, BroadcastDeliveryMessage } from "./env";
-import { sendToUserDevices, type PushSender } from "./push-fanout";
+import { sendToUserDevices, type PushFanOutResult, type PushSender } from "./push-fanout";
 
 const MAX_ATTEMPTS = 3;
 
@@ -173,19 +173,28 @@ export async function processBroadcastDelivery(
   }
 
   if (delivery.channel === "push") {
-    const result = await sendToUserDevices(
-      supabase,
-      env,
-      delivery.user_id,
-      buildBroadcastPushPayload({
-        siteUrl: env.SITE_URL,
-        userId: delivery.user_id,
-        broadcastId: delivery.broadcast_id,
-        title: broadcast.title,
-        message: broadcast.message,
-      }),
-      { send: deps.sendPush, label: `Broadcast delivery ${delivery.id}` },
-    );
+    let result: PushFanOutResult;
+    try {
+      result = await sendToUserDevices(
+        supabase,
+        env,
+        delivery.user_id,
+        buildBroadcastPushPayload({
+          siteUrl: env.SITE_URL,
+          userId: delivery.user_id,
+          broadcastId: delivery.broadcast_id,
+          title: broadcast.title,
+          message: broadcast.message,
+        }),
+        { send: deps.sendPush, label: `Broadcast delivery ${delivery.id}` },
+      );
+    } catch (err) {
+      // E.g. a VAPID key that won't load. Nothing was pushed: count the
+      // attempt and retry like an unavailable push service, so it can't
+      // loop forever without the attempt being recorded.
+      console.error(`Broadcast delivery ${delivery.id}: push send threw (${err instanceof Error ? err.name : "unknown"}).`);
+      result = { status: "retryable", sent: 0, failed: 0, gone: 0 };
+    }
 
     if (result.status === "ok") {
       await markDelivery(supabase, delivery.id, { status: "sent", attempts });
@@ -235,7 +244,14 @@ export async function handleBroadcastQueue(
   });
 
   for (const message of batch.messages) {
-    const outcome = await processBroadcastDelivery(supabase, env, message.body.deliveryId);
+    let outcome: "ack" | "retry";
+    try {
+      outcome = await processBroadcastDelivery(supabase, env, message.body.deliveryId);
+    } catch (err) {
+      // Retry this delivery alone; a throw would retry the rest of the batch too.
+      console.error(`Broadcast delivery threw (${err instanceof Error ? err.name : "unknown"}).`);
+      outcome = "retry";
+    }
     if (outcome === "retry") {
       message.retry();
     } else {

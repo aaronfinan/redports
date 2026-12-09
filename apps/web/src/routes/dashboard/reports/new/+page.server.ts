@@ -13,7 +13,7 @@ export const actions: Actions = {
    * no daily update; step 2 (the Delivery card) is the end of setup, which
    * is when the tip prompt may show.
    */
-  default: async ({ request, locals, platform }) => {
+  default: async ({ request, locals }) => {
     const form = await request.formData();
     const name = String(form.get("name") ?? "").trim();
     const shareableLink = String(form.get("shareableLink") ?? "").trim();
@@ -36,7 +36,7 @@ export const actions: Actions = {
       });
     }
 
-    const env = requireEnv(platform, ["CRED_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const env = requireEnv(["CRED_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
 
     const result = await createReport(
       locals.supabase,
@@ -47,7 +47,7 @@ export const actions: Actions = {
     );
 
     if (!result.ok) {
-      return fail(400, { error: result.error, field: null, limitExceeded: result.limitExceeded ?? false, values });
+      return fail(result.rateLimited ? 429 : 400, { error: result.error, field: null, limitExceeded: result.limitExceeded ?? false, values });
     }
 
     redirect(303, setupPath(result.id));

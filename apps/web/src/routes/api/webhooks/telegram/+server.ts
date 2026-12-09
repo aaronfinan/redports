@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { error, json } from "@sveltejs/kit";
 import { parseInboundUpdate, verifyWebhookSecret } from "@redports/core";
 import { handleTelegramUpdate } from "$lib/server/bot/telegram-bot";
@@ -5,8 +6,8 @@ import { requireEnv } from "$lib/server/env";
 import { createAdminClient } from "$lib/server/supabase-admin";
 import type { RequestHandler } from "./$types";
 
-export const POST: RequestHandler = async ({ request, platform }) => {
-  const env = requireEnv(platform, [
+export const POST: RequestHandler = async ({ request }) => {
+  const env = requireEnv([
     "TELEGRAM_BOT_TOKEN",
     "TELEGRAM_WEBHOOK_SECRET",
     "CRED_ENCRYPTION_KEY",
@@ -23,11 +24,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
   const update = parseInboundUpdate(await request.json());
   if (update) {
     const task = handleTelegramUpdate(createAdminClient(env), env, update);
-    if (platform?.ctx) {
-      platform.ctx.waitUntil(task);
-    } else {
-      await task;
-    }
+    waitUntil(task);
   }
 
   return json({ received: true });

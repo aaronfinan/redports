@@ -12,9 +12,8 @@ describe("tips enabled", () => {
     expect(stripeTipsConfigured(undefined)).toBe(false);
   });
 
-  it("reads the platform env", () => {
-    expect(tipsEnabled({ env: FULL } as unknown as App.Platform)).toBe(true);
-    expect(tipsEnabled({ env: {} } as unknown as App.Platform)).toBe(false);
-    expect(tipsEnabled(undefined)).toBe(false);
+  it("is off, without throwing, when there is no Worker env", () => {
+    // Under Vitest the adapter's stand-in for `cloudflare:workers` has no env.
+    expect(tipsEnabled()).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import type { AppEnv } from "./env";
+import { workerEnvOrUndefined, type AppEnv } from "./env";
 
 type StripeEnv = Partial<Pick<AppEnv, "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_TIP_PRODUCT_ID">>;
 
@@ -12,6 +12,6 @@ export function stripeTipsConfigured(env: StripeEnv | undefined): boolean {
   return Boolean(env?.STRIPE_SECRET_KEY && env?.STRIPE_WEBHOOK_SECRET && env?.STRIPE_TIP_PRODUCT_ID);
 }
 
-export function tipsEnabled(platform: App.Platform | undefined): boolean {
-  return stripeTipsConfigured(platform?.env as StripeEnv | undefined);
+export function tipsEnabled(): boolean {
+  return stripeTipsConfigured(workerEnvOrUndefined());
 }

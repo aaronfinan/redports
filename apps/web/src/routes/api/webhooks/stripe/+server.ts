@@ -12,8 +12,8 @@ import type { RequestHandler } from "./$types";
  * and customer.subscription.deleted (checkout.session.async_payment_succeeded
  * is handled too, if added).
  */
-export const POST: RequestHandler = async ({ request, platform }) => {
-  const env = requireEnv(platform, [
+export const POST: RequestHandler = async ({ request }) => {
+  const env = requireEnv([
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "SUPABASE_URL",

@@ -4,14 +4,31 @@
  */
 
 /** Paths whose pages and `__data.json` responses must never be cached or restored from cache. */
-export const PRIVATE_PATH_PREFIXES = ["/dashboard", "/onboarding", "/admin", "/tip"] as const;
+export const PRIVATE_PATH_PREFIXES = ["/dashboard", "/onboarding", "/admin", "/tip", "/two-factor"] as const;
 
 export const PRIVATE_CACHE_CONTROL = "no-store, private";
 
 export const GENERIC_ERROR_MESSAGE = "Something went wrong. Try again in a moment.";
 
+/**
+ * `event.url.pathname` as SvelteKit routes it. The raw pathname keeps
+ * percent-encoding, so `/%64ashboard` would slip past a plain prefix check
+ * while SvelteKit (which decodes before matching) still serves /dashboard.
+ * Decoded the same way SvelteKit does (`%25` stays encoded). Returns null
+ * for a malformed encoding; callers treat that as protected.
+ */
+export function decodePathname(pathname: string): string | null {
+  try {
+    return pathname.split("%25").map(decodeURI).join("%25");
+  } catch {
+    return null;
+  }
+}
+
 export function isPrivatePath(pathname: string): boolean {
-  return PRIVATE_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  const decoded = decodePathname(pathname);
+  if (decoded === null) return true;
+  return PRIVATE_PATH_PREFIXES.some((prefix) => decoded === prefix || decoded.startsWith(`${prefix}/`));
 }
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
@@ -75,9 +92,21 @@ export function sanitizedErrorLog(input: {
 export const BASELINE_CSP = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 /**
+ * Trusted Types, report-only: browsers log DOM injection sinks used with
+ * plain strings to the console without blocking anything, so the app can be
+ * checked before the policy is enforced.
+ */
+export const TRUSTED_TYPES_REPORT_ONLY = "require-trusted-types-for 'script'";
+
+function isHtml(headers: Headers): boolean {
+  return /^text\/html\b/i.test(headers.get("content-type") ?? "");
+}
+
+/**
  * Headers every response gets, redirects included. Pages already carry their
- * full policy from kit.csp; anything else keeps the baseline CSP. Signed-in
- * paths are never cached, so the back button can't show account data after
+ * full policy from kit.csp; anything else keeps the baseline CSP. HTML also
+ * gets a report-only Trusted Types policy. Signed-in paths (checked after
+ * decoding, see decodePathname) are never cached, so the back button can't show account data after
  * sign-out.
  */
 export function applySecurityHeaders(headers: Headers, pathname: string): void {
@@ -85,8 +114,14 @@ export function applySecurityHeaders(headers: Headers, pathname: string): void {
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  // No sign-in or payment flow uses popups (all redirects), so no other
+  // window needs a handle on Redports pages.
+  headers.set("Cross-Origin-Opener-Policy", "same-origin");
   if (!headers.has("Content-Security-Policy")) {
     headers.set("Content-Security-Policy", BASELINE_CSP);
+  }
+  if (isHtml(headers) && !headers.has("Content-Security-Policy-Report-Only")) {
+    headers.set("Content-Security-Policy-Report-Only", TRUSTED_TYPES_REPORT_ONLY);
   }
   if (isPrivatePath(pathname)) {
     headers.set("Cache-Control", PRIVATE_CACHE_CONTROL);

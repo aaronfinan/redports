@@ -1,6 +1,6 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { parseDeliveryForm, saveDeliverySettings } from "$lib/server/delivery";
-import { requireEnv, type AppEnv } from "$lib/server/env";
+import { requireEnv, workerEnvOrUndefined } from "$lib/server/env";
 import { reenterRed61Password } from "$lib/server/reports";
 import { createAdminClient } from "$lib/server/supabase-admin";
 import { loadDueTipPrompt } from "$lib/server/tip-prompts";
@@ -54,21 +54,24 @@ export const actions: Actions = {
       .update({ name })
       .eq("id", params.id)
       .eq("user_id", locals.user!.id);
-    if (dbError) return fail(400, { error: dbError.message });
+    if (dbError) {
+      console.error(`Report ${params.id}: rename failed (${dbError.code ?? "unknown"}).`);
+      return fail(400, { error: "Couldn't rename the report. Try again." });
+    }
     return { success: true };
   },
 
   /** The Delivery card: channels, schedule and send mode. Also step 2 of setup. */
-  saveDelivery: async ({ request, params, locals, platform }) => {
+  saveDelivery: async ({ request, params, locals }) => {
     const parsed = parseDeliveryForm(await request.formData());
     if (!parsed.ok) return fail(400, { deliveryError: parsed.error });
 
-    const env = requireEnv(platform, ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
     const result = await saveDeliverySettings(
       {
         userClient: locals.supabase,
         admin: createAdminClient(env),
-        queue: (platform?.env as Partial<AppEnv> | undefined)?.PUSH_QUEUE,
+        queue: workerEnvOrUndefined()?.PUSH_QUEUE,
         userId: locals.user!.id,
         reportId: params.id,
       },
@@ -78,13 +81,13 @@ export const actions: Actions = {
     return { deliverySaved: true, delivery: result };
   },
 
-  reenterPassword: async ({ request, params, locals, platform }) => {
+  reenterPassword: async ({ request, params, locals }) => {
     const form = await request.formData();
     const password = String(form.get("password") ?? "");
     if (!password) return fail(400, { passwordError: "Enter the shareable link password." });
     if (password.length > 512) return fail(400, { passwordError: "That password is too long." });
 
-    const env = requireEnv(platform, ["CRED_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const env = requireEnv(["CRED_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
     const result = await reenterRed61Password(locals.supabase, env.CRED_ENCRYPTION_KEY, {
       reportId: params.id,
       userId: locals.user!.id,
@@ -134,7 +137,10 @@ export const actions: Actions = {
       .delete()
       .eq("id", params.id)
       .eq("user_id", locals.user!.id);
-    if (dbError) return fail(400, { error: dbError.message });
+    if (dbError) {
+      console.error(`Report ${params.id}: delete failed (${dbError.code ?? "unknown"}).`);
+      return fail(400, { error: "Couldn't delete the report. Try again." });
+    }
     redirect(303, "/dashboard");
   },
 };

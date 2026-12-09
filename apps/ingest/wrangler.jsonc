@@ -1,12 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "redports-ingest",
-  "account_id": "4c6f06263e5c7ccf3ace24385bc0962c",
   "main": "src/index.ts",
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Crons and queues only: no HTTP address at all.
+  "workers_dev": false,
+  "preview_urls": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Sign-in links carry one-time codes in the query string.
+    "redact_query_string": true
   },
   // Every 15 minutes: each report still sends at most once per local day,
   // at the time and timezone the user chose (claim_daily_check guarantees

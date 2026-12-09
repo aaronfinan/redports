@@ -14,8 +14,8 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * it. Body `{ prompt: 1 | 2 | 3, trigger }`. Answers `{ show }`: false if
  * the prompt is no longer due (already shown elsewhere, or they tipped).
  */
-export const POST: RequestHandler = async ({ request, locals, platform }) => {
-  if (!tipsEnabled(platform)) return json({ error: "Not found." }, { status: 404, headers: NO_STORE });
+export const POST: RequestHandler = async ({ request, locals }) => {
+  if (!tipsEnabled()) return json({ error: "Not found." }, { status: 404, headers: NO_STORE });
   const guard = checkSameOriginJson(request);
   if (guard) return json({ error: guard.message }, { status: guard.status, headers: NO_STORE });
   if (!locals.user) return json({ error: "Log in first." }, { status: 401, headers: NO_STORE });
@@ -32,7 +32,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
   const state = await loadTipPromptState(locals.supabase, userId, summary.hasTipped);
   if (!state) return json({ show: false }, { headers: NO_STORE });
 
-  const env = requireEnv(platform, ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+  const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
   const show = await claimTipPrompt(createAdminClient(env), userId, state, trigger, prompt);
   return json({ show }, { headers: NO_STORE });
 };

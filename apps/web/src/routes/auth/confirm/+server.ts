@@ -3,10 +3,20 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { markPasswordRecovery, resolveAuthRedirect } from "$lib/server/auth";
 import type { RequestHandler } from "./$types";
 
+/**
+ * Link types the email templates send. Sign-in by email link ("magiclink")
+ * is turned off, so those links are refused even if Supabase sends one.
+ */
+const ACCEPTED_TYPES: readonly EmailOtpType[] = ["signup", "email", "recovery", "invite", "email_change"];
+
+function acceptedType(value: string | null): EmailOtpType | null {
+  return ACCEPTED_TYPES.find((type) => type === value) ?? null;
+}
+
 /** Completes email confirmation via token_hash (Supabase SSR / PKCE email template). */
 export const GET: RequestHandler = async ({ url, locals, cookies }) => {
   const tokenHash = url.searchParams.get("token_hash");
-  const type = url.searchParams.get("type") as EmailOtpType | null;
+  const type = acceptedType(url.searchParams.get("type"));
   const defaultNext = type === "recovery" ? "/reset-password" : "/dashboard";
   const next = resolveAuthRedirect(url.searchParams.get("next"), url.origin, defaultNext);
 

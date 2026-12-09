@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   applySecurityHeaders,
   BASELINE_CSP,
+  decodePathname,
   errorClassName,
   hookRedirect,
   PRIVATE_CACHE_CONTROL,
   isPrivatePath,
   requestIdFrom,
   sanitizedErrorLog,
+  TRUSTED_TYPES_REPORT_ONLY,
 } from "./security";
 
 describe("errorClassName", () => {
@@ -63,6 +65,31 @@ describe("isPrivatePath", () => {
     expect(isPrivatePath("/dashboards-are-great")).toBe(false);
     expect(isPrivatePath("/tipping")).toBe(false);
   });
+
+  it("decodes the path first, as SvelteKit does for routing", () => {
+    expect(isPrivatePath("/%64ashboard")).toBe(true);
+    expect(isPrivatePath("/%64ashboard/__data.json")).toBe(true);
+    expect(isPrivatePath("/dashboar%64/account")).toBe(true);
+    expect(isPrivatePath("/%6Fnboarding")).toBe(true);
+    expect(isPrivatePath("/ti%70/thanks")).toBe(true);
+    expect(isPrivatePath("/two-factor")).toBe(true);
+    expect(isPrivatePath("/pricing%20page")).toBe(false);
+  });
+
+  it("treats a malformed encoding as private", () => {
+    expect(isPrivatePath("/%E0%A4%A")).toBe(true);
+    expect(isPrivatePath("/%")).toBe(true);
+  });
+});
+
+describe("decodePathname", () => {
+  it("decodes like SvelteKit: %25 and reserved characters stay encoded", () => {
+    expect(decodePathname("/%64ashboard")).toBe("/dashboard");
+    expect(decodePathname("/a%2Fb")).toBe("/a%2Fb");
+    expect(decodePathname("/100%25")).toBe("/100%25");
+    expect(decodePathname("/%2564ashboard")).toBe("/%2564ashboard");
+    expect(decodePathname("/%E0%A4%A")).toBeNull();
+  });
 });
 
 describe("requestIdFrom", () => {
@@ -107,5 +134,33 @@ describe("applySecurityHeaders", () => {
     const headers = new Headers({ "Content-Security-Policy": "default-src 'self'" });
     applySecurityHeaders(headers, "/");
     expect(headers.get("Content-Security-Policy")).toBe("default-src 'self'");
+  });
+
+  it("isolates the browsing context (no popups are used)", () => {
+    const headers = new Headers();
+    applySecurityHeaders(headers, "/");
+    expect(headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
+  });
+
+  it("adds report-only Trusted Types to HTML responses only", () => {
+    const html = new Headers({ "content-type": "text/html; charset=utf-8" });
+    applySecurityHeaders(html, "/");
+    expect(html.get("Content-Security-Policy-Report-Only")).toBe(TRUSTED_TYPES_REPORT_ONLY);
+    expect(TRUSTED_TYPES_REPORT_ONLY).toBe("require-trusted-types-for 'script'");
+    // Never enforced.
+    expect(html.get("Content-Security-Policy")).not.toContain("trusted-types");
+
+    const json = new Headers({ "content-type": "application/json" });
+    applySecurityHeaders(json, "/api/reports/abc/live");
+    expect(json.get("Content-Security-Policy-Report-Only")).toBeNull();
+  });
+
+  it("marks encoded signed-in paths no-store", () => {
+    const headers = new Headers();
+    applySecurityHeaders(headers, "/%64ashboard");
+    expect(headers.get("Cache-Control")).toBe(PRIVATE_CACHE_CONTROL);
+    const malformed = new Headers();
+    applySecurityHeaders(malformed, "/%E0%A4%A");
+    expect(malformed.get("Cache-Control")).toBe(PRIVATE_CACHE_CONTROL);
   });
 });

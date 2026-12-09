@@ -47,6 +47,10 @@ export function createSupabaseStub(results: Results) {
         call.filters.push([column, value]);
         return builder;
       },
+      is: (column: string, value: unknown) => {
+        call.filters.push([`${column}:is`, value]);
+        return builder;
+      },
       in: (column: string, value: unknown) => {
         call.filters.push([`${column}:in`, value]);
         return builder;

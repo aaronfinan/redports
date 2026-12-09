@@ -45,23 +45,34 @@ describe("Telegram linking", () => {
     expect(await getTelegramLinkState(profileStub(null).client, "u")).toEqual({ linked: false, username: null });
   });
 
-  it("creates a single-use deep link without writing delivery_channel", async () => {
+  it("creates a single-use deep link, writing the token through the service-role client", async () => {
     const db = profileStub(null);
-    const result = await createTelegramLink(db.client, env, "user-1");
+    const admin = createSupabaseStub();
+    const before = Date.now();
+    const result = await createTelegramLink(db.client, admin.client, env, "user-1");
     expect(result.ok && result.url).toMatch(/^https:\/\/t\.me\/RedportsBot\?start=[A-Za-z0-9_-]{43}$/);
-    const upsert = db.calls.find((call) => call.op === "upsert");
+    // The user's client only reads.
+    expect(db.calls.every((call) => call.op === "select")).toBe(true);
+    const upsert = admin.calls.find((call) => call.op === "upsert");
     expect(upsert?.table).toBe("telegram_link_tokens");
-    expect(db.calls.some((call) => call.table === "profiles" && call.op === "update")).toBe(false);
-    noDeliveryChannel(db.calls);
+    const values = upsert?.values as { user_id: string; token_hash: string; expires_at: string };
+    expect(values.user_id).toBe("user-1");
+    expect(values.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    // 15 minutes, set by the server.
+    const ttl = Date.parse(values.expires_at) - before;
+    expect(ttl).toBeGreaterThanOrEqual(15 * 60_000);
+    expect(ttl).toBeLessThan(15 * 60_000 + 5_000);
+    noDeliveryChannel([...db.calls, ...admin.calls]);
   });
 
   it("refuses a new link while already linked", async () => {
     const db = profileStub("2026-12-01T00:00:00Z");
-    expect(await createTelegramLink(db.client, env, "user-1")).toEqual({
+    const admin = createSupabaseStub();
+    expect(await createTelegramLink(db.client, admin.client, env, "user-1")).toEqual({
       ok: false,
       error: "Telegram is already connected.",
     });
-    expect(db.calls.some((call) => call.op === "upsert")).toBe(false);
+    expect(admin.calls).toHaveLength(0);
   });
 
   it("unlinks by clearing the telegram fields and leaves reports alone", async () => {
@@ -79,7 +90,7 @@ describe("Telegram linking", () => {
   });
 
   it("can link again after unlinking", async () => {
-    expect((await createTelegramLink(profileStub(null).client, env, "user-1")).ok).toBe(true);
+    expect((await createTelegramLink(profileStub(null).client, createSupabaseStub().client, env, "user-1")).ok).toBe(true);
   });
 
   it("won't unlink an account that isn't linked", async () => {
@@ -101,22 +112,38 @@ function jsonRequest(body: unknown, headers: Record<string, string> = {}) {
 describe("delivery routes", () => {
   it("returns the linked state instead of a link when already linked", async () => {
     const db = profileStub("2026-12-01T00:00:00Z");
-    const response = await handleTelegramLink({ request: jsonRequest({}), userId: "user-1", userClient: db.client, env });
+    const getAdmin = vi.fn(() => createSupabaseStub().client);
+    const response = await handleTelegramLink({
+      request: jsonRequest({}),
+      userId: "user-1",
+      userClient: db.client,
+      env,
+      getAdmin,
+    });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ linked: true, username: "boxoffice" });
   });
 
   it("refuses cross-site and signed-out requests", async () => {
     const db = profileStub(null);
+    const getAdmin = vi.fn(() => createSupabaseStub().client);
     const cross = await handleTelegramLink({
       request: jsonRequest({}, { "sec-fetch-site": "cross-site" }),
       userId: "user-1",
       userClient: db.client,
       env,
+      getAdmin,
     });
     expect(cross.status).toBe(403);
-    const signedOut = await handleTelegramLink({ request: jsonRequest({}), userId: null, userClient: db.client, env });
+    const signedOut = await handleTelegramLink({
+      request: jsonRequest({}),
+      userId: null,
+      userClient: db.client,
+      env,
+      getAdmin,
+    });
     expect(signedOut.status).toBe(401);
+    expect(getAdmin).not.toHaveBeenCalled();
   });
 
   it("checks the channel name and report id", async () => {

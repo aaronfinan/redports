@@ -1,7 +1,7 @@
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
-import { csp } from './src/lib/csp';
+import { csp } from './src/lib/csp.ts';
 
 export default defineConfig({
 	plugins: [
@@ -12,6 +12,8 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			adapter: adapter(),
+			// SvelteKit 3 replaced `$lib` with `#lib`; keep the existing imports working.
+			alias: { $lib: 'src/lib' },
 			csp
 		})
 	],

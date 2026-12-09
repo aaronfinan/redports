@@ -141,11 +141,37 @@ export async function reportAddedChannelsSent(admin: SupabaseClient, reportId: s
   return sent;
 }
 
+/** A report's "connected" message is queued at most once per channel in this window. */
+export const REPORT_ADDED_CLAIM_SECONDS = 60;
+
+/**
+ * Claims the right to queue the "connected" message for one report and
+ * channel (claim_report_added: one conditional upsert, exact across
+ * Workers). Without it, repeated requests could queue many sends, and
+ * Red61 fetches, before ingest writes message_log. Fails closed.
+ */
+export async function claimReportAdded(
+  admin: SupabaseClient,
+  reportId: string,
+  channel: DeliveryChannelName,
+): Promise<boolean> {
+  const { data, error } = await admin.rpc("claim_report_added", {
+    p_report_id: reportId,
+    p_channel: channel,
+    p_min_interval_seconds: REPORT_ADDED_CLAIM_SECONDS,
+  });
+  if (error) {
+    console.error(`Report ${reportId}: report-added claim failed (${error.code ?? "unknown"}).`);
+    return false;
+  }
+  return data === true;
+}
+
 /**
  * Queues the "connected" message for `channels` that are on for the
- * report, can be delivered now (a push device; Telegram linked) and
- * haven't had it yet. Ingest fetches the figures itself; nothing is
- * stored here.
+ * report, can be delivered now (a push device; Telegram linked), haven't
+ * had it yet and weren't queued in the last minute. Ingest fetches the
+ * figures itself; nothing is stored here.
  */
 export async function queueReportAddedIfDue(
   context: DeliveryContext,
@@ -158,7 +184,12 @@ export async function queueReportAddedIfDue(
   );
   if (deliverable.length === 0) return [];
   const sent = await reportAddedChannelsSent(context.admin, context.reportId);
-  const due = deliverable.filter((channel) => !sent.has(channel));
+  const unsent = deliverable.filter((channel) => !sent.has(channel));
+  if (unsent.length === 0) return [];
+  const due: DeliveryChannelName[] = [];
+  for (const channel of unsent) {
+    if (await claimReportAdded(context.admin, context.reportId, channel)) due.push(channel);
+  }
   if (due.length === 0) return [];
   const queued = await enqueueReportAdded(context.queue, {
     userId: context.userId,

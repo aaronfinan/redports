@@ -1,7 +1,6 @@
 import {
   buildReportPushPayload,
   dailyFingerprint,
-  decryptSecret,
   detectCurrency,
   fetchRed61Report,
   fingerprintsMatch,
@@ -13,6 +12,7 @@ import {
   type CurrencyInfo,
 } from "@redports/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { decryptReportPassword } from "./credentials";
 import type { Env } from "./env";
 import { sendToUserDevices, type PushFanOutResult, type PushSender } from "./push-fanout";
 import { createTelegramSender, type TelegramSender, type TelegramSendResult } from "./telegram-send";
@@ -46,7 +46,10 @@ export type ProcessOutcome =
   /** "Only when sales change" and nothing changed. */
   | { kind: "unchanged"; reportId: string }
   | { kind: "skipped"; reportId: string; reason: string }
+  /** Queue retry (nothing was attempted against Red61, or the backoff RPC is unavailable). */
   | { kind: "retryable_error"; reportId: string; reason: string }
+  /** A temporary failure: defer_daily_check set when the cron may try again. Ack, don't retry. */
+  | { kind: "deferred"; reportId: string; reason: string }
   | { kind: "permanent_error"; reportId: string; reason: string };
 
 /** Senders, injectable for tests. */
@@ -108,26 +111,61 @@ export async function processReport(
       .eq("id", reportId)
       .eq("daily_claimed_at", claim);
   };
+  /**
+   * A failure that may clear up (Red61 or every channel down): count the
+   * attempt and back off (10 min, 1 h, 3 h), finishing the day after the
+   * fourth, instead of retrying all day. See defer_daily_check.
+   */
+  const retryLater = async (reason: string, lastCheckError: string): Promise<ProcessOutcome> => {
+    const { data, error } = await supabase.rpc("defer_daily_check", {
+      p_report_id: reportId,
+      p_claim: claim,
+      p_error: lastCheckError,
+    });
+    if (error) {
+      // Backoff unavailable (e.g. the migration isn't applied yet): fall
+      // back to the queue's own retries.
+      console.error(`Report ${reportId}: defer_daily_check failed (${error.code ?? "unknown"}).`);
+      await release({ last_check_error: lastCheckError });
+      return { kind: "retryable_error", reportId, reason };
+    }
+    if (data === "exhausted") return { kind: "permanent_error", reportId, reason: `${reason} (gave up for today)` };
+    if (data === "deferred") return { kind: "deferred", reportId, reason };
+    return { kind: "skipped", reportId, reason: `${reason} (claim no longer held)` };
+  };
 
   // Anything thrown after the claim (a fingerprint error, a bug) must not
   // leave the day claimed for 30 minutes while the queue's retry acks
-  // "already sent": give the day back and retry. Once a channel may have
+  // "already sent": give the day back with a backoff (retryLater). Once a channel may have
   // been sent to, finish the day instead, so nobody gets it twice.
   const progress = { sendsStarted: false };
   try {
-    return await sendClaimedDay({ supabase, env, currencyOverrides, reportId, deps, complete, release, progress });
+    return await sendClaimedDay({
+      supabase,
+      env,
+      currencyOverrides,
+      reportId,
+      deps,
+      complete,
+      release,
+      retryLater,
+      claim,
+      progress,
+    });
   } catch (err) {
     const name = err instanceof Error ? err.name : "unknown";
     console.error(`Report ${reportId}: daily update threw (${name}).`);
     try {
-      if (progress.sendsStarted) await complete({ last_check_error: "Couldn't deliver the daily update." });
-      else await release();
+      if (progress.sendsStarted) {
+        await complete({ last_check_error: "Couldn't deliver the daily update." });
+        return { kind: "permanent_error", reportId, reason: `Failed after sending (${name})` };
+      }
+      // Backs off like any other temporary failure, so a bug can't loop all day.
+      return await retryLater(`Failed before sending (${name})`, "Couldn't check the report; retrying later.");
     } catch {
       // The claim goes stale after 30 minutes anyway.
+      return { kind: "retryable_error", reportId, reason: `Failed before sending (${name})` };
     }
-    return progress.sendsStarted
-      ? { kind: "permanent_error", reportId, reason: `Failed after sending (${name})` }
-      : { kind: "retryable_error", reportId, reason: `Failed before sending (${name})` };
   }
 }
 
@@ -139,12 +177,14 @@ interface ClaimedDayContext {
   deps: ProcessDeps;
   complete: (extra?: Record<string, unknown>) => Promise<void>;
   release: (extra?: Record<string, unknown>) => Promise<void>;
+  retryLater: (reason: string, lastCheckError: string) => Promise<ProcessOutcome>;
+  claim: string;
   progress: { sendsStarted: boolean };
 }
 
 /** Steps 2-8 of processReport, run while holding the day's claim. */
 async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcome> {
-  const { supabase, env, currencyOverrides, reportId, deps, complete, release } = context;
+  const { supabase, env, currencyOverrides, reportId, deps, complete, release, retryLater } = context;
 
   // 2. Load what the send needs.
   const { data, error: loadError } = await supabase
@@ -175,10 +215,20 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
     };
   }
 
-  // 4. Fetch and parse.
+  // 4. Decrypt, fetch and parse.
+  let password: string;
+  try {
+    password = await decryptReportPassword(supabase, env, report);
+  } catch (err) {
+    // A wrong key or a damaged/moved ciphertext: retrying today can't fix it.
+    console.error(`Report ${reportId}: stored password couldn't be decrypted (${err instanceof Error ? err.name : "unknown"}).`);
+    const message = "Couldn't read the stored Red61 password.";
+    await complete({ last_check_error: message });
+    return { kind: "permanent_error", reportId, reason: message };
+  }
+
   let html: string;
   try {
-    const password = await decryptSecret(report.red61_password_encrypted, env.CRED_ENCRYPTION_KEY);
     html = await fetchRed61Report(report.shareable_link, report.red61_username, password);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown fetch error";
@@ -194,8 +244,13 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
       await complete({ last_check_error: message });
       return { kind: "permanent_error", reportId, reason: message };
     }
-    await release({ last_check_error: message });
-    return { kind: "retryable_error", reportId, reason: message };
+    if (err instanceof Red61FetchError && (err.status === 404 || err.status === 410)) {
+      // The link is gone (report deleted or unshared on Red61): don't keep
+      // asking for it all day. Tomorrow's send tries again.
+      await complete({ last_check_error: message });
+      return { kind: "permanent_error", reportId, reason: message };
+    }
+    return retryLater(message, message);
   }
 
   let parsed: ReturnType<typeof parseRed61Report>;
@@ -269,10 +324,17 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
     : Promise.resolve(null);
 
   const telegramPromise: Promise<TelegramSendResult | null> = wantTelegram
-    ? (deps.sendTelegram ?? createTelegramSender(env))(
-        report.telegram_chat_id!,
-        formatDailyUpdateMessage(report.name, totals, currency, visible),
-      )
+    ? (async (): Promise<TelegramSendResult> => {
+        try {
+          return await (deps.sendTelegram ?? createTelegramSender(env))(
+            report.telegram_chat_id!,
+            formatDailyUpdateMessage(report.name, totals, currency, visible),
+          );
+        } catch (err) {
+          console.error(`${label}: Telegram send threw (${err instanceof Error ? err.name : "unknown"}).`);
+          return { status: "retryable", error: "Telegram send threw" };
+        }
+      })()
     : Promise.resolve(null);
 
   const [push, telegram] = await Promise.all([pushPromise, telegramPromise]);
@@ -330,8 +392,9 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
   }
 
   if (attempted.every((status) => status === "retryable")) {
-    await release({ ...metadataUpdate, last_check_error: "Couldn't deliver the daily update; retrying." });
-    return { kind: "retryable_error", reportId, reason: failures.join(", ") };
+    // Keep the counts from this fetch; the claim and error go via retryLater.
+    await supabase.from("reports").update(metadataUpdate).eq("id", reportId).eq("daily_claimed_at", context.claim);
+    return retryLater(failures.join(", "), "Couldn't deliver the daily update; retrying.");
   }
 
   await complete({ ...metadataUpdate, last_check_error: "Couldn't deliver the daily update." });

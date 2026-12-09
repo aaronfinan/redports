@@ -59,10 +59,13 @@ export async function getTelegramLinkState(supabase: SupabaseClient, userId: str
  * Creates a short-lived, single-use Telegram deep link. Only the token hash
  * is persisted, and a new link replaces any previous link for the user.
  * Refuses while the account is already linked: change accounts by
- * unlinking first.
+ * unlinking first. The link state is read through the user's client; the
+ * token is written through `admin` (service role), because users can't
+ * write telegram_link_tokens (they could otherwise pick their own expiry).
  */
 export async function createTelegramLink(
   supabase: SupabaseClient,
+  admin: SupabaseClient,
   env: TelegramLinkEnv,
   userId: string,
 ): Promise<CreateTelegramLinkResult> {
@@ -80,7 +83,7 @@ export async function createTelegramLink(
   const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + LINK_TTL_MS).toISOString();
 
-  const { error: tokenError } = await supabase.from("telegram_link_tokens").upsert(
+  const { error: tokenError } = await admin.from("telegram_link_tokens").upsert(
     {
       user_id: userId,
       token_hash: tokenHash,

@@ -34,10 +34,12 @@ async function preflight(context: BaseContext): Promise<{ error: Response } | { 
   return { body, userId: context.userId };
 }
 
-export async function handleTelegramLink(context: BaseContext & { env: TelegramLinkEnv }): Promise<Response> {
+export async function handleTelegramLink(
+  context: BaseContext & { env: TelegramLinkEnv; getAdmin: () => SupabaseClient },
+): Promise<Response> {
   const pre = await preflight(context);
   if ("error" in pre) return pre.error;
-  const result = await createTelegramLink(context.userClient, context.env, pre.userId);
+  const result = await createTelegramLink(context.userClient, context.getAdmin(), context.env, pre.userId);
   if (!result.ok) {
     const state = await getTelegramLinkState(context.userClient, pre.userId);
     if (state.linked) return json(200, { linked: true, username: state.username });

@@ -19,7 +19,7 @@
 	// and replaceState would throw (and skip the prompt below).
 	afterNavigate(() => {
 		if (!page.url.searchParams.has(TIP_PROMPT_PARAM)) return;
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.delete(TIP_PROMPT_PARAM);
 		try {
 			replaceState(url, page.state);

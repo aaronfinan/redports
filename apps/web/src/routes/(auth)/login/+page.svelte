@@ -20,7 +20,6 @@
 </svelte:head>
 
 <h1>Welcome back</h1>
-<p class="lede">Log in with a password or a one-time email link.</p>
 
 <TurnstileWidget {captcha} />
 
@@ -37,6 +36,7 @@
 		class="resend-form"
 		use:enhance={submitWithCaptcha(captcha, (value) => (resending = value))}
 	>
+		<input type="hidden" name="redirectTo" value={data.redirectTo} />
 		{#if form?.email}
 			<input type="hidden" name="email" value={form.email} />
 			<button class="btn btn-secondary btn-block" type="submit" disabled={resending}>
@@ -58,8 +58,7 @@
 	mode="login"
 	error={form?.error ?? data.error ?? undefined}
 	email={form?.email ?? ''}
-	magicLinkSent={form?.magicLinkSent ?? false}
-	magicLinkEmail={form?.email}
+	redirectTo={data.redirectTo}
 	{captcha}
 />
 
@@ -68,12 +67,6 @@
 <style>
 	h1 {
 		font-size: var(--text-xl);
-		margin-bottom: var(--space-2);
-	}
-
-	.lede {
-		color: var(--color-ink-muted);
-		font-size: var(--text-sm);
 		margin-bottom: var(--space-6);
 	}
 

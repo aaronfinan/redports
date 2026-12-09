@@ -4,7 +4,7 @@ import { inviteUser, parseInviteForm } from "$lib/server/admin/invites";
 import { listAdminUsers } from "$lib/server/admin/users";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals, url, platform }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
   await requireAdmin(locals.supabase, locals.user!.id);
 
   const search = url.searchParams.get("q") ?? "";
@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ locals, url, platform }) => {
   const limit = 25;
   const offset = (page - 1) * limit;
 
-  const supabase = getAdminSupabase(platform);
+  const supabase = getAdminSupabase();
   const usersResult = await listAdminUsers(supabase, { search, limit, offset });
 
   return {
@@ -25,9 +25,9 @@ export const load: PageServerLoad = async ({ locals, url, platform }) => {
 };
 
 export const actions: Actions = {
-  inviteUser: async ({ request, locals, platform, url }) => {
+  inviteUser: async ({ request, locals, url }) => {
     const admin = await requireAdmin(locals.supabase, locals.user!.id);
-    const supabase = getAdminSupabase(platform);
+    const supabase = getAdminSupabase();
     const form = await request.formData();
     const parsed = parseInviteForm(form);
 

@@ -29,6 +29,17 @@ export function isRed61Hostname(hostname: string): boolean {
   );
 }
 
+/**
+ * Syntactic URL check: HTTPS only, no credentials, and no obviously internal
+ * destination (localhost, *.internal, any IPv6 literal, and private,
+ * loopback, link-local, CGNAT, benchmarking, multicast and reserved IPv4
+ * literals).
+ *
+ * This is NOT a full SSRF defence on its own: it never resolves DNS, so a
+ * public name that resolves to an internal address passes. Always pair it
+ * with a host allow-list (`allowedHost`, e.g. isRed61Hostname) and with
+ * `redirect: "manual"`, as fetchBoundedText and fetchBoundedBlob do.
+ */
 export function assertSafeHttpsUrl(urlString: string, options?: { allowedHost?: (hostname: string) => boolean }): URL {
   let url: URL;
   try {
@@ -66,6 +77,9 @@ function isBlockedHostname(hostname: string): boolean {
     return isPrivateIpv4(hostname);
   }
 
+  // Every IPv6 literal (WHATWG URL keeps the brackets, e.g. "[fd00::1]") is
+  // refused, which covers loopback, ULA (fc00::/7), link-local (fe80::/10)
+  // and IPv4-mapped addresses without having to parse them.
   if (hostname.includes(":")) {
     return true;
   }
@@ -83,6 +97,9 @@ function isPrivateIpv4(hostname: string): boolean {
   if (a === 169 && b === 254) return true;
   if (a === 192 && b === 168) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 carrier-grade NAT
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
+  if (a >= 224) return true; // 224.0.0.0/4 multicast, 240.0.0.0/4 reserved, broadcast
   return false;
 }
 
@@ -113,7 +130,8 @@ export async function fetchBoundedText(urlString: string, options: SafeFetchOpti
       throw new Red61HttpError(`HTTP ${response.status}`, response.status);
     }
 
-    return readResponseTextBounded(response, maxBytes);
+    // Await inside the try so the timeout stays armed while the body streams.
+    return await readResponseTextBounded(response, maxBytes);
   } finally {
     clearTimeout(timeout);
   }

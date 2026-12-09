@@ -10,7 +10,7 @@
 	import TehoProductCredit from '$lib/components/TehoProductCredit.svelte';
 	import TipJar from '$lib/components/TipJar.svelte';
 	import { provideTipJar } from '$lib/tip-jar.svelte';
-	import { PUBLIC_VAPID_PUBLIC_KEY } from '$env/static/public';
+	import { PUBLIC_VAPID_PUBLIC_KEY } from '$app/env/public';
 	import { onMount } from 'svelte';
 	import { requestPersistentStorage } from '$lib/client/history';
 	import { syncSubscription } from '$lib/client/push';

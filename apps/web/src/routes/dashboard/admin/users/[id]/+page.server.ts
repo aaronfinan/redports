@@ -5,9 +5,9 @@ import { loadUserTips } from "$lib/server/admin/tips";
 import { getAdminUserDetail } from "$lib/server/admin/users";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals, params, platform }) => {
+export const load: PageServerLoad = async ({ locals, params }) => {
   await requireAdmin(locals.supabase, locals.user!.id);
-  const supabase = getAdminSupabase(platform);
+  const supabase = getAdminSupabase();
   const user = await getAdminUserDetail(supabase, params.id);
   if (!user) {
     error(404, "User not found.");
@@ -30,9 +30,9 @@ export const load: PageServerLoad = async ({ locals, params, platform }) => {
 };
 
 export const actions: Actions = {
-  setReportLimit: async ({ request, locals, platform, params }) => {
+  setReportLimit: async ({ request, locals, params }) => {
     const admin = await requireAdmin(locals.supabase, locals.user!.id);
-    const supabase = getAdminSupabase(platform);
+    const supabase = getAdminSupabase();
     const form = await request.formData();
     form.set("userId", params.id);
     const parsed = parseReportLimitForm(form);
@@ -47,9 +47,9 @@ export const actions: Actions = {
     return { success: `Report limit set to ${parsed.maxReports}.` };
   },
 
-  removeReportLimit: async ({ locals, platform, params }) => {
+  removeReportLimit: async ({ locals, params }) => {
     await requireAdmin(locals.supabase, locals.user!.id);
-    const supabase = getAdminSupabase(platform);
+    const supabase = getAdminSupabase();
     const result = await removeReportLimit(supabase, params.id);
     if (!result.ok) {
       return fail(400, { error: result.error });

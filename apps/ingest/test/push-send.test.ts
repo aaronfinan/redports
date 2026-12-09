@@ -7,13 +7,14 @@ import { createSupabaseStub, type RecordedCall, type TableResult } from "./supab
 
 const fetchRed61Report = vi.fn();
 const parseRed61Report = vi.fn();
+const decryptSecret = vi.fn();
 
 vi.mock("@redports/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@redports/core")>();
   return {
     ...actual,
     fetchRed61Report: (...args: unknown[]) => fetchRed61Report(...args),
-    decryptSecret: async () => "plain",
+    decryptSecret: (...args: unknown[]) => decryptSecret(...args),
     parseRed61Report: (...args: unknown[]) => parseRed61Report(...args),
   };
 });
@@ -35,6 +36,8 @@ beforeAll(async () => {
 beforeEach(() => {
   fetchRed61Report.mockReset();
   parseRed61Report.mockReset();
+  decryptSecret.mockReset();
+  decryptSecret.mockResolvedValue("plain");
   fetchRed61Report.mockResolvedValue("<html>");
   parseRed61Report.mockReturnValue({ totalSoldCount: 12, totalGrossProfit: 340, eventCount: 1, venueCount: 1, performances: [] });
 });
@@ -46,7 +49,7 @@ const report = {
   name: "Fringe",
   shareable_link: "https://x.red61.co.uk/r",
   red61_username: "u",
-  red61_password_encrypted: "c",
+  red61_password_encrypted: "v2:c",
   is_active: true,
   credentials_invalid_at: null,
   push_enabled: true,
@@ -156,6 +159,89 @@ describe("processPushSend: report added", () => {
     expect(
       await processPushSend(second.client, env, new Map(), { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push"] }, { sendPush: ok }),
     ).toBe("retry");
+  });
+
+  it.each([404, 410])("acks a Red61 %i instead of retrying it", async (status) => {
+    fetchRed61Report.mockRejectedValueOnce(new Red61FetchError(`HTTP ${status}`, status));
+    const { client } = stub();
+    expect(
+      await processPushSend(client, env, new Map(), { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push"] }, { sendPush: ok }),
+    ).toBe("ack");
+  });
+
+  it("decrypts with the report id as context, and acks when it can't", async () => {
+    const { client } = stub();
+    await processPushSend(client, env, new Map(), { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push"] }, { sendPush: ok });
+    expect(decryptSecret).toHaveBeenCalledWith("v2:c", "k", "report-1");
+
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    decryptSecret.mockRejectedValueOnce(new Error("bad tag"));
+    fetchRed61Report.mockClear();
+    const second = stub();
+    expect(
+      await processPushSend(second.client, env, new Map(), { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push"] }, { sendPush: ok }),
+    ).toBe("ack");
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+    errorLog.mockRestore();
+  });
+
+  it("a push send that throws doesn't resend Telegram: acked when Telegram got through", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, calls } = stub();
+    const sendTelegram = vi.fn(async () => ({ status: "ok" as const, messageId: 1 }));
+    const outcome = await processPushSend(
+      client,
+      env,
+      new Map(),
+      { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push", "telegram"] },
+      {
+        sendPush: vi.fn(async (): Promise<PushResult> => {
+          throw new Error("bad VAPID key");
+        }),
+        sendTelegram,
+      },
+    );
+    expect(outcome).toBe("ack");
+    expect(sendTelegram).toHaveBeenCalledTimes(1);
+    expect(calls.find((call) => call.table === "message_log")).toBeDefined();
+    errorLog.mockRestore();
+  });
+
+  it("a push send that throws is retried when push was the only channel", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client } = stub();
+    const outcome = await processPushSend(
+      client,
+      env,
+      new Map(),
+      { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push"] },
+      {
+        sendPush: vi.fn(async (): Promise<PushResult> => {
+          throw new Error("bad VAPID key");
+        }),
+      },
+    );
+    expect(outcome).toBe("retry");
+    errorLog.mockRestore();
+  });
+
+  it("a Telegram send that throws doesn't fail the message once push got through", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client } = stub();
+    const outcome = await processPushSend(
+      client,
+      env,
+      new Map(),
+      { kind: "report_added", userId: "user-1", reportId: "report-1", channels: ["push", "telegram"] },
+      {
+        sendPush: ok,
+        sendTelegram: vi.fn(async () => {
+          throw new Error("boom");
+        }),
+      },
+    );
+    expect(outcome).toBe("ack");
+    errorLog.mockRestore();
   });
 
   it("doesn't log a push channel when no device took part", async () => {

@@ -26,8 +26,8 @@ function fail(status: number, message: string, headers: Record<string, string> =
  * major units ("10", "12.50"). Answers `{ url }` for Stripe's hosted
  * Checkout; the browser then navigates there.
  */
-export const POST: RequestHandler = async ({ request, locals, platform }) => {
-  if (!tipsEnabled(platform)) return fail(404, "Not found.");
+export const POST: RequestHandler = async ({ request, locals }) => {
+  if (!tipsEnabled()) return fail(404, "Not found.");
   const guard = checkSameOriginJson(request);
   if (guard) return fail(guard.status, guard.message);
   if (!locals.user) return fail(401, "Log in to leave a tip.");
@@ -45,7 +45,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 
   let env;
   try {
-    env = requireEnv(platform, [
+    env = requireEnv([
       "STRIPE_SECRET_KEY",
       "STRIPE_TIP_PRODUCT_ID",
       "PUBLIC_SITE_URL",

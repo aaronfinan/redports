@@ -1,16 +1,21 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "redports-web",
-  "account_id": "4c6f06263e5c7ccf3ace24385bc0962c",
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
-  "main": ".svelte-kit/cloudflare/_worker.js",
+  // No `main` or `assets.directory`: the SvelteKit adapter writes the Worker
+  // and its assets to .svelte-kit/cloudflare/ at build time, along with a
+  // .wrangler/deploy/config.json that points `wrangler deploy` there.
   "assets": {
-    "directory": ".svelte-kit/cloudflare",
     "binding": "ASSETS"
   },
+  // No per-version preview URLs: an old version would stay online with
+  // today's secrets.
+  "preview_urls": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Sign-in links carry one-time codes in the query string.
+    "redact_query_string": true
   },
   "queues": {
     "producers": [
@@ -27,7 +32,7 @@
   //   CRED_ENCRYPTION_KEY, PUBLIC_SITE_URL
   //   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_BOT_USERNAME
   // Build-time (not a secret, not a var): PUBLIC_VAPID_PUBLIC_KEY, read through
-  // $env/static/public by the pages and the service worker. It must equal the
+  // $app/env/public (declared in src/env.ts) by the pages and the service worker. It must equal the
   // ingest Worker's VAPID_PUBLIC_KEY. No VAPID private key ever goes here.
   "vars": {
     "PUBLIC_SITE_URL": "https://redports.app"

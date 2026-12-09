@@ -55,6 +55,33 @@ async function findProfileByEmail(
   return data ? { id: data.id } : null;
 }
 
+export type AdminGrantResult = "granted" | "not_confirmed" | { error: string };
+
+/**
+ * Sets is_admin only on an account whose email address is confirmed.
+ * A new invitee (or anyone who signed up with that address and never
+ * confirmed it) hasn't proved they own it, so nothing is granted until they
+ * accept the invitation and the admin runs the invite again.
+ */
+export async function grantAdminIfConfirmed(supabase: SupabaseClient, userId: string): Promise<AdminGrantResult> {
+  const { data, error } = await supabase.auth.admin.getUserById(userId);
+  if (error || !data?.user) {
+    return { error: error?.message ?? "account not found" };
+  }
+  if (!data.user.email_confirmed_at) {
+    return "not_confirmed";
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from("profiles")
+    .update({ is_admin: true })
+    .eq("id", userId)
+    .select("id");
+  if (updateError) return { error: updateError.message };
+  if (!updated || updated.length === 0) return { error: "profile not found" };
+  return "granted";
+}
+
 export async function inviteUser(
   supabase: SupabaseClient,
   input: InviteUserInput,
@@ -70,7 +97,8 @@ export async function inviteUser(
   let existingAccount = false;
 
   if (inviteError) {
-    const alreadyRegistered = inviteError.message?.toLowerCase().includes("already been registered");
+    const alreadyRegistered =
+      inviteError.code === "email_exists" || inviteError.message?.toLowerCase().includes("already been registered");
     if (!alreadyRegistered) {
       return { ok: false, error: inviteError.message };
     }
@@ -88,10 +116,6 @@ export async function inviteUser(
     return { ok: false, error: "Could not create or resolve the invited user." };
   }
 
-  if (input.isAdmin) {
-    await supabase.from("profiles").update({ is_admin: true }).eq("id", userId);
-  }
-
   if (input.maxReports !== null) {
     const limitResult = await setReportLimit(supabase, {
       userId,
@@ -102,11 +126,22 @@ export async function inviteUser(
     if (!limitResult.ok) return { ok: false, error: limitResult.error };
   }
 
-  const adminNote = input.isAdmin ? " Admin access granted." : "";
+  const sentNote = existingAccount ? "Account already exists; no email sent." : "Invitation sent.";
   const limitNote = input.maxReports !== null ? ` Report limit set to ${input.maxReports}.` : "";
-  const message = existingAccount
-    ? `Account already exists; no email sent.${limitNote}${adminNote}`
-    : `Invitation sent.${limitNote}${adminNote}`;
+
+  let adminNote = "";
+  if (input.isAdmin) {
+    const grant = await grantAdminIfConfirmed(supabase, userId);
+    if (grant === "not_confirmed") {
+      adminNote = " Admin access not granted: the email address isn't confirmed yet. Invite again with admin ticked once they've accepted.";
+    } else if (grant !== "granted") {
+      return { ok: false, error: `${sentNote}${limitNote} Admin access couldn't be granted: ${grant.error}` };
+    } else {
+      adminNote = " Admin access granted.";
+    }
+  }
+
+  const message = `${sentNote}${limitNote}${adminNote}`;
 
   return { ok: true, userId, message, existingAccount };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_JSON_BODY_BYTES, checkSameOriginJson, readJsonObject } from "./api-guard";
+import { MAX_JSON_BODY_BYTES, checkSameOriginJson, readBodyCapped, readJsonObject } from "./api-guard";
 
 function request(headers: Record<string, string>, body = "{}") {
   return new Request("https://redports.app/api/tips/checkout", { method: "POST", headers, body });
@@ -66,5 +66,37 @@ describe("readJsonObject", () => {
 
   it("caps the size even without Content-Length", async () => {
     expect(await readJsonObject(request({}, JSON.stringify({ a: "x".repeat(MAX_JSON_BODY_BYTES) })))).toBeNull();
+  });
+
+  it("measures bytes, not characters", async () => {
+    // 2,000 three-byte characters: under the cap in characters, over it in bytes.
+    const body = JSON.stringify({ a: "€".repeat(2000) });
+    expect(body.length).toBeLessThan(MAX_JSON_BODY_BYTES);
+    expect(await readJsonObject(request({}, body))).toBeNull();
+  });
+
+  it("stops reading a streamed body once it passes the cap", async () => {
+    let pulls = 0;
+    const chunk = new Uint8Array(1024).fill(0x20);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 1000) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const streamed = new Request("https://redports.app/api/x", {
+      method: "POST",
+      body: stream,
+      // @ts-expect-error Node needs duplex for a streamed body.
+      duplex: "half",
+    });
+    expect(await readBodyCapped(streamed)).toBeNull();
+    expect(pulls).toBeLessThan(10);
+  });
+
+  it("reads a body at the cap", async () => {
+    const body = "x".repeat(MAX_JSON_BODY_BYTES);
+    expect(await readBodyCapped(request({}, body))).toBe(body);
   });
 });

@@ -3,7 +3,7 @@ import { getReportUsage } from "$lib/server/reports";
 import { loadTipSummary } from "$lib/server/tips";
 import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutServerLoad = async ({ locals, platform }) => {
+export const load: LayoutServerLoad = async ({ locals, request }) => {
   const user = locals.user!;
 
   // No channel gate: delivery is chosen per report.
@@ -23,7 +23,7 @@ export const load: LayoutServerLoad = async ({ locals, platform }) => {
   const tipCurrency = resolveTipCurrency({
     lastTipCurrency: tips.lastTipCurrency,
     preferred: locals.pricingCurrency,
-    country: platform?.cf?.country as string | undefined,
+    country: (request as Request & { cf?: { country?: string } }).cf?.country,
   });
 
   return {

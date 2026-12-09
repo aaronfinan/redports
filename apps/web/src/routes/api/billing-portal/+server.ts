@@ -10,13 +10,13 @@ import type { RequestHandler } from "./$types";
  * update its card. Configure the Portal in Stripe for exactly that:
  * cancellation and payment-method updates, no plan or quantity changes.
  */
-export const GET: RequestHandler = async ({ locals, platform }) => {
-  if (!tipsEnabled(platform)) error(404, "Not found");
+export const GET: RequestHandler = async ({ locals }) => {
+  if (!tipsEnabled()) error(404, "Not found");
   if (!locals.user) redirect(303, "/login?redirectTo=/dashboard/account");
 
   let env;
   try {
-    env = requireEnv(platform, ["STRIPE_SECRET_KEY", "PUBLIC_SITE_URL"]);
+    env = requireEnv(["STRIPE_SECRET_KEY", "PUBLIC_SITE_URL"]);
   } catch (err) {
     error(503, billingErrorMessage(err));
   }
@@ -39,7 +39,8 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
       return_url: `${env.PUBLIC_SITE_URL}/dashboard/account#tip-jar`,
     });
     if (!session.url) error(502, "Couldn't open Stripe. Try again.");
-    redirect(303, session.url);
+    // Stripe hosts the portal; SvelteKit 3 needs external redirects allowed.
+    redirect(303, session.url, { external: true });
   } catch (err) {
     if (isRedirect(err) || isHttpError(err)) throw err;
     console.error(

@@ -11,6 +11,6 @@ export function setupPath(reportId: string): string {
   return `/dashboard/reports/${encodeURIComponent(reportId)}?${SETUP_PARAM}=1`;
 }
 
-export function isSetupUrl(url: URL): boolean {
+export function isSetupUrl(url: { searchParams: { get(name: string): string | null } }): boolean {
   return url.searchParams.get(SETUP_PARAM) === "1";
 }

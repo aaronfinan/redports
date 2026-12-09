@@ -11,6 +11,7 @@ interface DueReportRow {
   daily_update_time: string;
   daily_update_timezone: string;
   last_daily_check_at: string | null;
+  daily_next_attempt_at: string | null;
 }
 
 const QUEUE_SEND_BATCH_SIZE = 100;
@@ -48,7 +49,7 @@ export default {
 
     const { data: reports, error } = await supabase
       .from("reports_due_daily")
-      .select("id, daily_update_time, daily_update_timezone, last_daily_check_at");
+      .select("id, daily_update_time, daily_update_timezone, last_daily_check_at, daily_next_attempt_at");
     if (error) {
       console.error(`Failed to load reports_due_daily (${error.code ?? "unknown"}).`);
       return;
@@ -61,6 +62,7 @@ export default {
         dailyUpdateTime: report.daily_update_time,
         dailyUpdateTimeZone: report.daily_update_timezone,
         lastDailyCheckAt: report.last_daily_check_at,
+        nextAttemptAt: report.daily_next_attempt_at,
         now,
       });
     });
@@ -93,7 +95,15 @@ export default {
 
     if (batch.queue.startsWith("redports-push-sends")) {
       for (const message of batch.messages) {
-        const outcome = await processPushSend(supabase, env, currencyOverrides, message.body);
+        let outcome: "ack" | "retry";
+        try {
+          outcome = await processPushSend(supabase, env, currencyOverrides, message.body);
+        } catch (err) {
+          // Unexpected (processPushSend handles its own send errors): retry
+          // this message alone rather than failing the rest of the batch.
+          console.error(`Push send threw (${err instanceof Error ? err.name : "unknown"}).`);
+          outcome = "retry";
+        }
         if (outcome === "retry") message.retry({ delaySeconds: 30 });
         else message.ack();
       }
@@ -118,6 +128,11 @@ export default {
           break;
         case "skipped":
           console.log(`Report ${outcome.reportId}: skipped (${outcome.reason}).`);
+          message.ack();
+          break;
+        case "deferred":
+          // defer_daily_check set when it may be tried again; the cron picks it up then.
+          console.warn(`Report ${outcome.reportId}: deferred - ${outcome.reason}`);
           message.ack();
           break;
         case "permanent_error":

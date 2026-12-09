@@ -1,10 +1,10 @@
-import type { KitConfig } from '@sveltejs/kit';
+import type { Config } from '@sveltejs/kit/vite';
 
 /** Cloudflare Turnstile serves its script and challenge iframe from this origin. */
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 /**
- * Content Security Policy for every page SvelteKit renders (`kit.csp`).
+ * Content Security Policy for every page SvelteKit renders (the `csp` option).
  *
  * `mode: 'auto'` makes SvelteKit add a per-response nonce (or a hash, for
  * prerendered pages) to `script-src` for its own hydration script, so no
@@ -18,7 +18,7 @@ export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
  * risk is limited to restyling. `<style>` elements stay locked to 'self'
  * through `style-src`.
  */
-export const csp: NonNullable<KitConfig['csp']> = {
+export const csp: NonNullable<Config['csp']> = {
 	mode: 'auto',
 	directives: {
 		'default-src': ['self'],

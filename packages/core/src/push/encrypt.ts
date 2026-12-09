@@ -4,7 +4,11 @@
  * Workers and Node 20+.
  *
  * The whole payload goes in one record (push services cap payloads at
- * 4 KB), so there is no record splitting: plaintext || 0x02, then AES-GCM.
+ * 4 KB), so there is no record splitting: plaintext || 0x02 || zero padding,
+ * then AES-GCM. The padding (RFC 8188 section 2) rounds the record up to a
+ * multiple of PUSH_PADDING_BLOCK_BYTES, so the push service and anyone on the
+ * wire see one of a few fixed sizes rather than the length of the payload
+ * (which would hint at the figures in it).
  */
 
 import {
@@ -32,8 +36,18 @@ export interface EncryptPushOptions {
   senderKeys?: { publicKey: Uint8Array; privateKey: Uint8Array };
   /** RFC 8188 record size written to the header. Default 4096. */
   recordSize?: number;
+  /**
+   * Pad the record (plaintext + delimiter) up to a multiple of this many
+   * bytes. Default PUSH_PADDING_BLOCK_BYTES. 0 turns padding off (only the
+   * RFC 8291 test vector needs that).
+   */
+  padToMultipleOf?: number;
 }
 
+/** Records are padded up to a multiple of this (see the module comment). */
+export const PUSH_PADDING_BLOCK_BYTES = 1024;
+/** Push services accept at most 4096 bytes of encrypted body. */
+const MAX_PUSH_BODY_BYTES = 4096;
 const RECORD_SIZE = 4096;
 const TAG_LENGTH = 16;
 const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
@@ -112,8 +126,16 @@ export async function encryptPushPayload(
   const nonce = await hkdf(salt, ikm, utf8("Content-Encoding: nonce\0"), 12);
 
   const aesKey = await crypto.subtle.importKey("raw", toArrayBuffer(cek), { name: "AES-GCM" }, false, ["encrypt"]);
-  // 0x02 marks the last (only) record; no padding.
-  const record = concatBytes(plaintext, new Uint8Array([2]));
+  // 0x02 marks the last (only) record; zero bytes after it are padding.
+  const headerLength = 16 + 4 + 1 + sender.publicKey.byteLength;
+  const record = new Uint8Array(
+    paddedRecordLength(plaintext.byteLength + 1, options.padToMultipleOf ?? PUSH_PADDING_BLOCK_BYTES, {
+      recordSize,
+      headerLength,
+    }),
+  );
+  record.set(plaintext, 0);
+  record[plaintext.byteLength] = 2;
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt(
       { name: "AES-GCM", iv: toArrayBuffer(nonce), tagLength: 128 },
@@ -127,4 +149,21 @@ export async function encryptPushPayload(
   new DataView(header.buffer).setUint32(16, recordSize, false);
   header[20] = sender.publicKey.byteLength;
   return concatBytes(header, sender.publicKey, ciphertext);
+}
+
+/**
+ * The padded record length for an unpadded record of `minimum` bytes
+ * (plaintext + delimiter): the next multiple of `block`, capped so the
+ * record still fits the record size and the whole body stays within the
+ * push services' 4096 bytes. Never shorter than `minimum`.
+ */
+export function paddedRecordLength(
+  minimum: number,
+  block: number,
+  limits: { recordSize: number; headerLength: number },
+): number {
+  if (!(block > 0)) return minimum;
+  const cap = Math.min(limits.recordSize - TAG_LENGTH, MAX_PUSH_BODY_BYTES - limits.headerLength - TAG_LENGTH);
+  const rounded = Math.ceil(minimum / block) * block;
+  return Math.max(minimum, Math.min(rounded, cap));
 }

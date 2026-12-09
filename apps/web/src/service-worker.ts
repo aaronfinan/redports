@@ -8,7 +8,7 @@
 // caches no pages, data or /api responses (everything behind /dashboard is
 // per-user), only an offline fallback shown when a page can't be reached.
 
-import { PUBLIC_VAPID_PUBLIC_KEY } from '$env/static/public';
+import { PUBLIC_VAPID_PUBLIC_KEY } from '$app/env/public';
 import { saveDailyTotal } from '$lib/client/history';
 import { saveSubscription, urlBase64ToUint8Array } from '$lib/client/push';
 import { readPushPayload, safeNotificationUrl } from '$lib/client/sw-push';

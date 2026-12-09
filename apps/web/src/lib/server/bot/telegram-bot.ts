@@ -91,9 +91,10 @@ export async function setBotProfilePhoto(
     
     return { success: true };
   } catch (error) {
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Unknown error' 
+    // Class only: a fetch error can echo the Bot API URL, which holds the token.
+    return {
+      success: false,
+      error: error instanceof Error ? error.name : 'Unknown error',
     };
   }
 }
@@ -148,7 +149,7 @@ export async function handleTelegramUpdate(
     .select("id")
     .single();
   if (logError?.code === "23505") return;
-  if (logError) throw new Error(`Could not record Telegram update: ${logError.message}`);
+  if (logError) throw new Error(`Could not record Telegram update (${logError.code ?? "unknown"})`);
 
   const start = parseStartCommand(update.text);
   if (start?.token) {

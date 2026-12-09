@@ -130,29 +130,72 @@ export interface CreateReportInput {
   dailyUpdateTimeZone: string;
 }
 
+/** Red61 checks allowed per account when adding reports, per window. */
+export const REPORT_ADD_ATTEMPTS = 5;
+export const REPORT_ADD_WINDOW_SECONDS = 10 * 60;
+
+export type ReportAddClaim = { ok: true } | { ok: false; retryAfterSeconds: number };
+
 /**
- * Step 1 of report creation: validates the Red61 details and
- * saves the report with both channels off and daily updates off. Step 2 is
- * the report page's Delivery card. The row is inserted through the user's
- * client (RLS and the report-cap trigger apply), without any server-only
- * column: the `enforce_report_user_writes` trigger clears those on user
- * inserts. `last_checked_at` is then written through `writeClient` (the
- * service-role client), which also counts the report for tip prompts.
+ * Claims one of the account's add-report attempts: each one checks a
+ * password with Red61, so without a limit the form could be used to guess
+ * shareable link passwords. One call to claim_report_add_attempt, which
+ * counts and records the attempt under a per-user lock. Service-role client.
+ */
+export async function claimReportAddAttempt(admin: SupabaseClient, userId: string): Promise<ReportAddClaim> {
+  const { data, error } = await admin.rpc("claim_report_add_attempt", {
+    p_user_id: userId,
+    p_max_attempts: REPORT_ADD_ATTEMPTS,
+    p_window_seconds: REPORT_ADD_WINDOW_SECONDS,
+  });
+  if (error || data === null || data === undefined) {
+    // Fail closed: without the limit the form is a password oracle.
+    console.error(`Report add attempt claim failed (${error?.code ?? "no result"})`);
+    return { ok: false, retryAfterSeconds: 60 };
+  }
+  const wait = Number(data);
+  if (!Number.isFinite(wait) || wait <= 0) return { ok: true };
+  return { ok: false, retryAfterSeconds: Math.min(Math.ceil(wait), REPORT_ADD_WINDOW_SECONDS) };
+}
+
+export function tooManyReportAttemptsMessage(retryAfterSeconds: number): string {
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  return `Too many tries. Wait ${minutes} ${minutes === 1 ? "minute" : "minutes"}, then try again.`;
+}
+
+/**
+ * Step 1 of report creation: validates the Red61 details and saves the
+ * report with both channels off and daily updates off. Step 2 is the report
+ * page's Delivery card.
+ *
+ * Each call claims an add attempt (5 per account per 10 minutes) before
+ * Red61 is contacted. The row is inserted through `writeClient` (the
+ * service-role client) only after Red61 accepted the details: users can't
+ * insert reports themselves. The report-cap trigger still applies to that
+ * insert. The id is chosen here so the password can be encrypted bound to
+ * it.
  */
 export async function createReport(
   supabase: SupabaseClient,
   userId: string,
   credentialEncryptionKey: string,
   input: CreateReportInput,
-  options: { writeClient: SupabaseClient },
+  options: { writeClient: SupabaseClient; now?: () => Date; newId?: () => string },
 ): Promise<
   | { ok: true; id: string }
-  | { ok: false; error: string; limitExceeded?: boolean }
+  | { ok: false; error: string; limitExceeded?: boolean; rateLimited?: boolean }
 > {
+  const admin = options.writeClient;
+
   // Checked first for a friendly message; the database enforces it too.
   const usage = await getReportUsage(supabase, userId);
   if (usage.atLimit) {
     return { ok: false, limitExceeded: true, error: reportLimitMessage(usage.maxReports) };
+  }
+
+  const claim = await claimReportAddAttempt(admin, userId);
+  if (!claim.ok) {
+    return { ok: false, rateLimited: true, error: tooManyReportAttemptsMessage(claim.retryAfterSeconds) };
   }
 
   let validated: ValidatedRed61Report;
@@ -163,13 +206,17 @@ export async function createReport(
     throw error;
   }
 
-  const encryptedPassword = await encryptSecret(input.password, credentialEncryptionKey);
+  const reportId = (options.newId ?? (() => crypto.randomUUID()))();
+  const encryptedPassword = await encryptSecret(input.password, credentialEncryptionKey, reportId);
 
-  const checkedAt = new Date().toISOString();
+  // Red61 has just been fetched, which counts toward the live limit. No
+  // figures are stored; the report page fetches them live.
+  const checkedAt = (options.now ?? (() => new Date()))().toISOString();
 
-  const { data, error } = await supabase
+  const { data, error } = await admin
     .from("reports")
     .insert({
+      id: reportId,
       user_id: userId,
       name: input.name,
       shareable_link: input.shareableLink,
@@ -185,33 +232,26 @@ export async function createReport(
       is_active: true,
       currency_code: validated.currency.code,
       currency_symbol: validated.currency.symbol,
+      last_checked_at: checkedAt,
     })
     .select("id")
     .single();
 
-  if (error) {
+  if (error || !data) {
     if (isReportLimitError(error)) {
       return { ok: false, limitExceeded: true, error: reportLimitMessage(usage.maxReports) };
     }
+    console.error(`Report insert failed (${error?.code ?? "no row"})`);
     return { ok: false, error: "Couldn't save the report. Try again in a moment." };
   }
 
   // Never decremented, so deleting and re-adding a report doesn't re-trigger
   // a tip prompt. A failure here only affects tip prompts.
-  const { error: countError } = await options.writeClient.rpc("record_report_added", { p_user_id: userId });
+  const { error: countError } = await admin.rpc("record_report_added", { p_user_id: userId });
   if (countError) {
     console.error(`Report ${data.id}: could not record report creation (${countError.code ?? "unknown"})`);
   }
 
-  // Server-only field: we've just fetched, which counts toward the live
-  // limit. No figures are stored; the report page fetches them live.
-  const { error: serverFieldsError } = await options.writeClient
-    .from("reports")
-    .update({ last_checked_at: checkedAt })
-    .eq("id", data.id);
-  if (serverFieldsError) {
-    console.error(`Report ${data.id}: could not save check fields (${serverFieldsError.code ?? "unknown"})`);
-  }
   return { ok: true, id: data.id };
 }
 
@@ -278,7 +318,7 @@ export async function fetchLiveReport(
 
   let parsed: ReturnType<typeof parseRed61Report>;
   try {
-    const password = await decryptSecret(report.red61_password_encrypted, credentialEncryptionKey);
+    const password = await decryptSecret(report.red61_password_encrypted, credentialEncryptionKey, report.id);
     const html = await fetchRed61Report(report.shareable_link, report.red61_username, password);
     parsed = parseRed61Report(html);
   } catch (error) {
@@ -391,7 +431,7 @@ export async function reenterRed61Password(
     throw error;
   }
 
-  const encryptedPassword = await encryptSecret(input.password, credentialEncryptionKey);
+  const encryptedPassword = await encryptSecret(input.password, credentialEncryptionKey, report.id);
   const { error: saveError } = await input.admin
     .from("reports")
     .update({

@@ -9,12 +9,12 @@ import type { RequestHandler } from "./$types";
  * "Sign out on all devices": every session is revoked and all of the
  * user's push subscriptions are deleted. See signOutUser.
  */
-export const POST: RequestHandler = async ({ locals, url, platform }) => {
+export const POST: RequestHandler = async ({ locals, url }) => {
   await signOutUser({
     supabase: locals.supabase,
     scope: parseSignOutScope(url.searchParams.get("scope")),
     userId: locals.user?.id ?? null,
-    getAdmin: () => createAdminClient(requireEnv(platform, ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"])),
+    getAdmin: () => createAdminClient(requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"])),
   });
   redirect(303, "/");
 };

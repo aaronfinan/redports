@@ -1,5 +1,5 @@
-import type { SubmitFunction } from '@sveltejs/kit';
-import * as publicEnv from '$env/static/public';
+import type { SubmitFunction } from '$app/forms';
+import { PUBLIC_TURNSTILE_SITE_KEY } from '$app/env/public';
 import { TURNSTILE_ORIGIN } from '$lib/csp';
 
 /**
@@ -7,8 +7,7 @@ import { TURNSTILE_ORIGIN } from '$lib/csp';
  * dev, previews) means no widget and no token: Supabase only demands one
  * when CAPTCHA protection is turned on for that project.
  */
-export const TURNSTILE_SITE_KEY: string =
-	(publicEnv as Record<string, string | undefined>).PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '';
+export const TURNSTILE_SITE_KEY: string = PUBLIC_TURNSTILE_SITE_KEY ?? '';
 
 export const TURNSTILE_SCRIPT_URL = `${TURNSTILE_ORIGIN}/turnstile/v0/api.js?render=explicit`;
 

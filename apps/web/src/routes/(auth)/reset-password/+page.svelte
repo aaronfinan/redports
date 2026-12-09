@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { PASSWORD_MIN_LENGTH, PASSWORD_RULE_HINT } from '$lib/password';
 	import type { ActionData } from './$types';
 
 	let { form }: { form: ActionData } = $props();
@@ -37,10 +38,11 @@
 			name="password"
 			type="password"
 			autocomplete="new-password"
-			minlength="8"
+			minlength={PASSWORD_MIN_LENGTH}
+			aria-describedby="password-hint"
 			required
 		/>
-		<span class="field-hint">At least 8 characters.</span>
+		<span class="field-hint" id="password-hint">{PASSWORD_RULE_HINT}</span>
 	</div>
 
 	<div class="field">
@@ -51,7 +53,7 @@
 			name="confirmPassword"
 			type="password"
 			autocomplete="new-password"
-			minlength="8"
+			minlength={PASSWORD_MIN_LENGTH}
 			required
 		/>
 	</div>

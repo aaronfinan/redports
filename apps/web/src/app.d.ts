@@ -16,6 +16,8 @@ declare global {
 			/** Set-Cookie values produced by the Supabase client during this request. */
 			setCookieHeaders: string[];
 			supabase: SupabaseClient;
+			/** PUBLIC_SUPABASE_URL and the anon key, for server calls made without the client (passkeys). */
+			supabaseAuth: { url: string; anonKey: string };
 			safeGetSession: () => Promise<{ session: Session | null; user: User | null }>;
 			session: Session | null;
 			user: User | null;
@@ -25,11 +27,9 @@ declare global {
 			isAuthenticated: boolean;
 		}
 		// interface PageState {}
-		interface Platform {
-			env: Env;
-			cf: CfProperties;
-			ctx: ExecutionContext;
-		}
+		// No Platform: SvelteKit 3's Cloudflare adapter doesn't set
+		// event.platform. Worker bindings come from `cloudflare:workers`
+		// (see src/lib/server/env.ts) and `cf` is on the request.
 	}
 }
 

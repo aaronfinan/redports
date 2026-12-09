@@ -99,7 +99,8 @@ describe("sendPush", () => {
     expect(headers.Urgency).toBe("normal");
     expect(headers.Topic).toHaveLength(22);
     expect(headers.Authorization).toMatch(/^vapid t=/);
-    expect((init.body as ArrayBuffer).byteLength).toBe(86 + 7 + 1 + 16);
+    // Header + key id (86), the 7-byte payload padded to a 1024-byte record, tag (16).
+    expect((init.body as ArrayBuffer).byteLength).toBe(86 + 1024 + 16);
   });
 
   it("maps gone, retryable and error answers", async () => {
