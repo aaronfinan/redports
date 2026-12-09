@@ -12,7 +12,7 @@
 	const fileText = $derived(
 		[
 			'Redports backup codes',
-			'Each code works once, in place of the authenticator app or a passkey.',
+			'Each code works once, in place of the authenticator app.',
 			'Using one turns two-factor sign-in off until it is set up again.',
 			'',
 			...codes,
@@ -37,7 +37,7 @@
 <div class="backup-codes callout" role="region" aria-labelledby="backup-codes-heading">
 	<p id="backup-codes-heading" class="bc-title">Backup codes</p>
 	<p class="bc-hint">
-		Each works once, in place of the authenticator app or a passkey. Shown only now: save them somewhere safe.
+		Each works once, in place of the authenticator app. Shown only now: save them somewhere safe.
 	</p>
 	<ul class="bc-list">
 		{#each codes as code (code)}

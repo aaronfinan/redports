@@ -154,10 +154,10 @@ export async function signOutUser(options: {
   await supabase.auth.signOut({ scope });
 }
 
-/** Step-up page: a signed-in user with a verified second factor (authenticator app or passkey) uses it here. */
+/** Step-up page: a signed-in user with a verified second factor (an authenticator app) uses it here. */
 export const TWO_FACTOR_PATH = "/two-factor";
 
-/** Where Account → Two-factor sign-in lives (enrol an authenticator app or passkey). */
+/** Where Account → Two-factor sign-in lives (set up an authenticator app). */
 export const TWO_FACTOR_SETUP_PATH = "/dashboard/account?twoFactor=required#two-factor";
 
 /** After a backup code turned two-factor sign-in off: the account page says so. */

@@ -1,28 +1,16 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { tick } from 'svelte';
 	import { SUPPORT_EMAIL } from '@redports/core';
 	import SignOutButton from '$lib/components/SignOutButton.svelte';
-	import { passkeysSupported, runPasskeyCeremony } from '$lib/client/passkey';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	type Method = 'totp' | 'passkey' | 'backup';
+	type Method = 'totp' | 'backup';
 
 	// svelte-ignore state_referenced_locally
-	let method = $state<Method>(data.hasTotp ? 'totp' : data.hasPasskey ? 'passkey' : 'backup');
+	let method = $state<Method>(data.hasTotp ? 'totp' : 'backup');
 	let submitting = $state(false);
-	let passkeyMessage = $state('');
-	// Known only in the browser; assumed until hydration so the button doesn't flicker.
-	let supported = $state(true);
-	$effect(() => {
-		supported = passkeysSupported();
-	});
-
-	// The signed passkey challenge goes to ?/passkeyVerify through this form.
-	let verifyForm = $state<HTMLFormElement>();
-	let pending = $state({ factorId: '', challengeId: '', credential: '' });
 
 	$effect.pre(() => {
 		if (form && 'backupError' in form && form.backupError) method = 'backup';
@@ -31,55 +19,20 @@
 	const error = $derived(
 		form && 'error' in form && method === 'totp'
 			? form.error
-			: form && 'passkeyError' in form && method === 'passkey'
-				? form.passkeyError
-				: form && 'backupError' in form && method === 'backup'
-					? form.backupError
-					: ''
+			: form && 'backupError' in form && method === 'backup'
+				? form.backupError
+				: ''
 	);
 
 	function choose(next: Method) {
 		method = next;
-		passkeyMessage = '';
 	}
 
 	const submit = () => {
 		submitting = true;
-		passkeyMessage = '';
 		return async ({ update }: { update: () => Promise<void> }) => {
 			submitting = false;
 			await update();
-		};
-	};
-
-	const startPasskey = () => {
-		submitting = true;
-		passkeyMessage = '';
-		return async ({
-			result,
-			update
-		}: {
-			result: import('$app/forms').ActionResult;
-			update: () => Promise<void>;
-		}) => {
-			const request =
-				result.type === 'success' ? (result.data?.passkeyRequest as
-					| { factorId: string; challengeId: string; publicKey: Record<string, unknown> }
-					| undefined) : undefined;
-			if (!request) {
-				submitting = false;
-				await update();
-				return;
-			}
-			const outcome = await runPasskeyCeremony('request', request.publicKey);
-			if (!outcome.ok) {
-				submitting = false;
-				passkeyMessage = outcome.cancelled ? 'Passkey check cancelled.' : 'Passkey not accepted. Try again.';
-				return;
-			}
-			pending = { factorId: request.factorId, challengeId: request.challengeId, credential: outcome.credential };
-			await tick();
-			verifyForm?.requestSubmit();
 		};
 	};
 </script>
@@ -91,9 +44,6 @@
 {#if method === 'totp'}
 	<h1>Enter code</h1>
 	<p class="lede">The 6-digit code from the authenticator app.</p>
-{:else if method === 'passkey'}
-	<h1>Use a passkey</h1>
-	<p class="lede">The passkey added to this account.</p>
 {:else}
 	<h1>Use a backup code</h1>
 	<p class="lede">
@@ -105,12 +55,9 @@
 {#if error}
 	<div class="callout callout-danger" role="alert">{error}</div>
 {/if}
-{#if passkeyMessage && method === 'passkey'}
-	<div class="callout callout-danger" role="alert">{passkeyMessage}</div>
-{/if}
 
 {#if method === 'totp'}
-	<form method="POST" use:enhance={submit} class="stack form-stack">
+	<form method="POST" action="?/code" use:enhance={submit} class="stack form-stack">
 		<input type="hidden" name="redirectTo" value={data.redirectTo} />
 		<div class="field">
 			<label class="field-label" for="code">Code</label>
@@ -130,22 +77,6 @@
 		<button class="btn btn-primary btn-block" type="submit" disabled={submitting}>
 			{submitting ? 'Checking…' : 'Continue'}
 		</button>
-	</form>
-{:else if method === 'passkey'}
-	<form method="POST" action="?/passkeyChallenge" use:enhance={startPasskey} class="stack form-stack">
-		<input type="hidden" name="redirectTo" value={data.redirectTo} />
-		<button class="btn btn-primary btn-block" type="submit" disabled={submitting || !supported}>
-			{submitting ? 'Checking…' : 'Use passkey'}
-		</button>
-		{#if !supported}
-			<p class="help-inline">This browser can't use passkeys.</p>
-		{/if}
-	</form>
-	<form method="POST" action="?/passkeyVerify" bind:this={verifyForm} use:enhance={submit} hidden>
-		<input type="hidden" name="redirectTo" value={data.redirectTo} />
-		<input type="hidden" name="factorId" value={pending.factorId} />
-		<input type="hidden" name="challengeId" value={pending.challengeId} />
-		<input type="hidden" name="credential" value={pending.credential} />
 	</form>
 {:else}
 	<form method="POST" action="?/backupCode" use:enhance={submit} class="stack form-stack">
@@ -176,9 +107,6 @@
 		<button class="btn btn-ghost btn-block" type="button" onclick={() => choose('totp')}>
 			Use the authenticator app
 		</button>
-	{/if}
-	{#if method !== 'passkey' && data.hasPasskey}
-		<button class="btn btn-ghost btn-block" type="button" onclick={() => choose('passkey')}>Use a passkey</button>
 	{/if}
 	{#if method !== 'backup'}
 		<button class="btn btn-ghost btn-block" type="button" onclick={() => choose('backup')}>
@@ -217,11 +145,6 @@
 		letter-spacing: 0.2em;
 	}
 
-	.help-inline {
-		margin: 0;
-		font-size: var(--text-sm);
-		color: var(--color-ink-muted);
-	}
 
 	.other-methods {
 		display: flex;

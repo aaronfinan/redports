@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import AuthProviders from '$lib/components/AuthProviders.svelte';
+	import PasskeyLogin from '$lib/components/PasskeyLogin.svelte';
 	import TurnstileWidget from '$lib/components/TurnstileWidget.svelte';
 	import { Captcha, submitWithCaptcha } from '$lib/turnstile.svelte';
 	import type { ActionData, PageData } from './$types';
@@ -61,6 +62,8 @@
 	redirectTo={data.redirectTo}
 	{captcha}
 />
+
+<PasskeyLogin {captcha} redirectTo={data.redirectTo} error={form?.passkeyError} />
 
 <p class="switch-link">Don't have an account? <a href="/signup">Sign up</a></p>
 

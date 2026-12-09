@@ -7,15 +7,18 @@ import {
   passwordResetEmailRedirectTo,
 } from "$lib/server/auth";
 import { countUnusedBackupCodes, deleteBackupCodes, issueBackupCodes } from "$lib/server/backup-codes";
-import { requireEnv } from "$lib/server/env";
+import { requireEnv, workerEnvOrUndefined } from "$lib/server/env";
 import {
+  deletePasskey,
   isUuid,
+  listPasskeys,
   parseCredentialJson,
-  parsePasskeyName,
-  startPasskeyChallenge,
-  verifyPasskey,
+  startPasskeyRegistration,
+  verifyPasskeyRegistration,
   type GoTrueContext,
+  type Passkey,
 } from "$lib/server/passkeys";
+import { sendPasskeyAddedEmail } from "$lib/server/security-email";
 import { createAdminClient } from "$lib/server/supabase-admin";
 import { unlinkTelegramAccount } from "$lib/server/telegram";
 import { loadTipSummary } from "$lib/server/tips";
@@ -38,18 +41,16 @@ export interface TwoFactorFactor {
   created_at: string;
 }
 
-export interface PasskeyFactor extends TwoFactorFactor {
-  name: string;
-}
-
 function adminFrom() {
   return createAdminClient(requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]));
 }
 
-function goTrueContext(locals: App.Locals, origin: string): GoTrueContext {
+function goTrueContext(locals: App.Locals): GoTrueContext {
   const { url, anonKey } = locals.supabaseAuth;
-  return { supabaseUrl: url, anonKey, accessToken: locals.session!.access_token, origin };
+  return { supabaseUrl: url, anonKey, accessToken: locals.session!.access_token };
 }
+
+const PASSKEY_TOO_MANY_ATTEMPTS = "Too many attempts. Wait a few minutes, then try again.";
 
 /**
  * The first second factor on an account comes with a new set of backup
@@ -75,21 +76,19 @@ async function removeFactor(
   supabase: SupabaseClient,
   user: App.Locals["user"],
   factorId: string,
-  type: "totp" | "webauthn",
+  type: "totp",
 ) {
   const owned = (user?.factors ?? []).some(
     (factor) => factor.id === factorId && factor.factor_type === type && factor.status === "verified",
   );
   if (!user || !isUuid(factorId) || !owned) {
-    return fail(400, { twoFactorError: type === "totp" ? "Authenticator app not found." : "Passkey not found." });
+    return fail(400, { twoFactorError: "Authenticator app not found." });
   }
 
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) {
     console.error(`Factor unenrol failed (${error.code ?? "unknown"}).`);
-    return fail(400, {
-      twoFactorError: type === "totp" ? "Couldn't remove the authenticator app. Try again." : "Couldn't remove the passkey. Try again.",
-    });
+    return fail(400, { twoFactorError: "Couldn't remove the authenticator app. Try again." });
   }
 
   // From getUser() at the start of this request, less the one just removed.
@@ -103,7 +102,7 @@ async function removeFactor(
 
 export const load: PageServerLoad = async ({ locals, url }) => {
   const userId = locals.user!.id;
-  const [tips, devices, prefs, telegramReports, factors] = await Promise.all([
+  const [tips, devices, prefs, telegramReports, factors, passkeyList] = await Promise.all([
     loadTipSummary(locals.supabase, userId, { historyLimit: 24 }),
     // RLS: own rows; the column grant only exposes these four.
     locals.supabase
@@ -118,21 +117,20 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       .eq("telegram_enabled", true),
     // Fresh from Supabase Auth (getUser), so a factor added a moment ago shows.
     locals.supabase.auth.mfa.listFactors(),
+    listPasskeys(goTrueContext(locals)),
   ]);
+  if (!passkeyList.ok && passkeyList.code !== "passkey_disabled") {
+    console.error(`Passkey list failed (${passkeyList.code ?? passkeyList.status}).`);
+  }
 
   const totpFactors: TwoFactorFactor[] = (factors.data?.totp ?? []).map((factor) => ({
     id: factor.id,
     created_at: factor.created_at,
   }));
-  const passkeyFactors: PasskeyFactor[] = (factors.data?.webauthn ?? []).map((factor) => ({
-    id: factor.id,
-    created_at: factor.created_at,
-    name: factor.friendly_name || "Passkey",
-  }));
   // Service-role table: only read when two-factor sign-in is on. A failed
   // read hides the count rather than the page.
   let backupCodesLeft: number | null = null;
-  if (totpFactors.length + passkeyFactors.length > 0) {
+  if (totpFactors.length > 0) {
     try {
       backupCodesLeft = await countUnusedBackupCodes(adminFrom(), userId);
     } catch (error) {
@@ -147,7 +145,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     notifyShowGross: prefs.data?.notify_show_gross !== false,
     telegramReportCount: telegramReports.count ?? 0,
     totpFactors,
-    passkeyFactors,
+    // null: the list couldn't be read (or passkeys are off in Supabase Auth).
+    passkeys: passkeyList.ok ? passkeyList.passkeys : (null as Passkey[] | null),
     backupCodesLeft,
     twoFactorRequired: url.searchParams.get("twoFactor") === "required",
     twoFactorReset: url.searchParams.get("twoFactor") === "reset",
@@ -284,10 +283,22 @@ export const actions: Actions = {
     return removeFactor(locals.supabase, locals.user, String(form.get("factorId") ?? ""), "totp");
   },
 
-  /** Removes a passkey (and the backup codes, if it was the last factor). */
+  /**
+   * Account → Passkeys → Remove. Supabase Auth refuses this from a session
+   * that hasn't passed two-factor sign-in, when that's on.
+   */
   removePasskey: async ({ request, locals }) => {
     const form = await request.formData();
-    return removeFactor(locals.supabase, locals.user, String(form.get("factorId") ?? ""), "webauthn");
+    const passkeyId = String(form.get("passkeyId") ?? "");
+    if (!isUuid(passkeyId)) return fail(400, { passkeyError: "Passkey not found." });
+    const result = await deletePasskey(goTrueContext(locals), passkeyId);
+    if (!result.ok) {
+      console.error(`Passkey delete failed (${result.code ?? result.status}).`);
+      if (result.status === 429) return fail(429, { passkeyError: PASSKEY_TOO_MANY_ATTEMPTS });
+      if (result.status === 404) return fail(400, { passkeyError: "Passkey not found." });
+      return fail(400, { passkeyError: "Couldn't remove the passkey. Try again." });
+    }
+    return { passkeyRemoved: true };
   },
 
   /**
@@ -304,93 +315,53 @@ export const actions: Actions = {
     return { backupCodes: issued.codes };
   },
 
-  /**
-   * Add a passkey, step 1: enrol an unverified WebAuthn factor and get the
-   * options for navigator.credentials.create. Half-finished passkeys from
-   * earlier tries are removed first (Supabase refuses a repeated name).
-   */
-  passkeyStart: async ({ request, locals, url }) => {
-    const form = await request.formData();
-    const name = parsePasskeyName(form.get("name"));
-    if (!name) return fail(400, { passkeyError: "Give the passkey a name." });
-
-    const { data: existing, error: listError } = await locals.supabase.auth.mfa.listFactors();
-    if (listError) return fail(400, { passkeyError: "Couldn't start. Try again.", passkeyName: name });
-    if (existing.all.some((factor) => factor.status === "verified" && factor.friendly_name === name)) {
-      return fail(400, { passkeyError: "A passkey with that name is already added.", passkeyName: name });
-    }
-    for (const factor of existing.all) {
-      if (factor.factor_type === "webauthn" && factor.status === "unverified") {
-        await locals.supabase.auth.mfa.unenroll({ factorId: factor.id });
+  /** Add a passkey, step 1: the options for navigator.credentials.create. */
+  passkeyStart: async ({ locals }) => {
+    const result = await startPasskeyRegistration(goTrueContext(locals), locals.user!.email ?? "Redports");
+    if (!result.ok) {
+      console.error(`Passkey registration start failed (${result.code ?? result.status}).`);
+      if (result.status === 429) return fail(429, { passkeyError: PASSKEY_TOO_MANY_ATTEMPTS });
+      if (result.code === "too_many_passkeys") {
+        return fail(400, { passkeyError: "This account has as many passkeys as it can. Remove one first." });
       }
+      return fail(400, { passkeyError: "Couldn't start. Try again." });
     }
-
-    const { data, error } = await locals.supabase.auth.mfa.enroll({ factorType: "webauthn", friendlyName: name });
-    if (error || !data) {
-      console.error(`Passkey enrol failed (${error?.code ?? "unknown"}).`);
-      return fail(400, { passkeyError: "Couldn't start. Try again.", passkeyName: name });
-    }
-
-    const challenge = await startPasskeyChallenge(
-      goTrueContext(locals, url.origin),
-      data.id,
-      locals.user!.email ?? name,
-    );
-    if (!challenge.ok || challenge.ceremony !== "create") {
-      console.error(`Passkey challenge failed (${challenge.ok ? "ceremony" : (challenge.code ?? challenge.status)}).`);
-      await locals.supabase.auth.mfa.unenroll({ factorId: data.id });
-      return fail(400, { passkeyError: "Couldn't start. Try again.", passkeyName: name });
-    }
-
-    return {
-      passkeyCreate: {
-        factorId: challenge.factorId,
-        challengeId: challenge.challengeId,
-        publicKey: challenge.publicKey,
-      },
-    };
+    return { passkeyCreate: { challengeId: result.challengeId, publicKey: result.publicKey } };
   },
 
   /**
-   * Add a passkey, step 2: Supabase Auth checks the new credential, turns
-   * the factor on and returns an AAL2 session, saved here with setSession.
+   * Add a passkey, step 2: Supabase Auth checks the new credential and saves
+   * it. Then the account's email gets a notice, as it does for an
+   * authenticator app.
    */
-  passkeyFinish: async ({ request, locals, url }) => {
+  passkeyFinish: async ({ request, locals }) => {
     const form = await request.formData();
-    const factorId = String(form.get("factorId") ?? "");
     const challengeId = String(form.get("challengeId") ?? "");
     const credential = parseCredentialJson(form.get("credential"), "create");
-    const pending = (locals.user?.factors ?? []).some(
-      (factor) => factor.id === factorId && factor.factor_type === "webauthn" && factor.status === "unverified",
-    );
-    if (!pending || !isUuid(challengeId) || !credential) {
+    if (!isUuid(challengeId) || !credential) {
       return fail(400, { passkeyError: "Passkey not added. Try again." });
     }
 
-    const result = await verifyPasskey(goTrueContext(locals, url.origin), {
-      factorId,
-      challengeId,
-      ceremony: "create",
-      credential,
-    });
+    const result = await verifyPasskeyRegistration(goTrueContext(locals), { challengeId, credential });
     if (!result.ok) {
-      console.error(`Passkey verify failed (${result.code ?? result.status}).`);
-      if (result.status === 429) {
-        return fail(429, { passkeyError: "Too many attempts. Wait a few minutes, then try again." });
+      console.error(`Passkey registration failed (${result.code ?? result.status}).`);
+      if (result.status === 429) return fail(429, { passkeyError: PASSKEY_TOO_MANY_ATTEMPTS });
+      if (result.code === "webauthn_credential_exists") {
+        return fail(400, { passkeyError: "That passkey is already added." });
+      }
+      if (result.code === "webauthn_challenge_expired" || result.code === "webauthn_challenge_not_found") {
+        return fail(400, { passkeyError: "That took too long. Try again." });
       }
       return fail(400, { passkeyError: "Passkey not added. Try again." });
     }
 
-    const { error } = await locals.supabase.auth.setSession({
-      access_token: result.access_token,
-      refresh_token: result.refresh_token,
+    const env = workerEnvOrUndefined();
+    await sendPasskeyAddedEmail(env?.EMAIL, locals.user!.email, {
+      passkeyName: result.passkey.name,
+      siteUrl: env?.PUBLIC_SITE_URL || "https://redports.app",
     });
-    if (error) console.error(`Passkey session save failed (${error.code ?? "unknown"}).`);
 
-    return {
-      passkeyAdded: true,
-      ...(await backupCodesForFirstFactor(locals.user!.id, hasVerifiedFactor(locals.user))),
-    };
+    return { passkeyAdded: true };
   },
 
   /**

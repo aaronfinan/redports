@@ -81,6 +81,18 @@ enabled = true
 enroll_enabled = true
 verify_enabled = true
 
+# Passkeys: sign in with a passkey instead of the password (not a second
+# step; the session is aal1, so the authenticator code is still asked for).
+# The relying party must match the site: changing rp_id makes every saved
+# passkey unusable.
+[auth.passkey]
+enabled = true
+
+[auth.webauthn]
+rp_display_name = "Redports"
+rp_id = "localhost"
+rp_origins = ["http://localhost:5173"]
+
 # Auth email goes through Cloudflare Email Service over SMTP. The
 # hosted project has the same settings in Authentication > SMTP Settings; the
 # token lives only there (one token per environment). Locally this stays off

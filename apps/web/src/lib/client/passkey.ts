@@ -16,8 +16,11 @@ export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
 }
 
 export function bytesToBase64Url(value: ArrayBuffer | ArrayBufferView): string {
-	const bytes =
-		value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+	// ArrayBuffer.isView rather than instanceof: a password manager's
+	// extension can hand back buffers from another realm, which fail instanceof.
+	const bytes = ArrayBuffer.isView(value)
+		? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+		: new Uint8Array(value);
 	let binary = '';
 	for (const byte of bytes) binary += String.fromCharCode(byte);
 	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -65,17 +68,37 @@ export function requestOptionsFromJson(json: Json): PublicKeyCredentialRequestOp
 	} as unknown as PublicKeyCredentialRequestOptions;
 }
 
-/** PublicKeyCredential.toJSON() where the browser has it, otherwise the same fields by hand. */
+/** Calls an optional method, treating a missing or throwing one as absent. */
+function tryCall<T>(fn: (() => T) | undefined): T | undefined {
+	try {
+		return fn?.();
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * PublicKeyCredential.toJSON() where the browser has it and it works,
+ * otherwise the same fields by hand. Password managers that make passkeys
+ * themselves (Bitwarden, 1Password) hand back their own credential objects:
+ * the browser's toJSON then throws on them, and their optional methods may
+ * be missing.
+ */
 export function credentialToJson(credential: PublicKeyCredential): Json {
 	if (typeof (credential as { toJSON?: unknown }).toJSON === 'function') {
-		return credential.toJSON() as unknown as Json;
+		try {
+			const json = credential.toJSON() as unknown as Json;
+			if (json && typeof json === 'object' && json.response) return json;
+		} catch {
+			// Fall through to the fields by hand.
+		}
 	}
 	const response = credential.response;
 	const base: Json = {
 		id: credential.id,
 		rawId: bytesToBase64Url(credential.rawId),
 		type: 'public-key',
-		clientExtensionResults: credential.getClientExtensionResults(),
+		clientExtensionResults: tryCall(() => credential.getClientExtensionResults()) ?? {},
 		authenticatorAttachment: credential.authenticatorAttachment ?? undefined
 	};
 	if ('attestationObject' in response) {
@@ -85,7 +108,7 @@ export function credentialToJson(credential: PublicKeyCredential): Json {
 			response: {
 				clientDataJSON: bytesToBase64Url(attestation.clientDataJSON),
 				attestationObject: bytesToBase64Url(attestation.attestationObject),
-				transports: attestation.getTransports?.() ?? []
+				transports: tryCall(() => attestation.getTransports()) ?? []
 			}
 		};
 	}

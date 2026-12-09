@@ -1,26 +1,20 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { tick } from 'svelte';
-	import type { ActionResult } from '$app/forms';
 	import QRCode from 'qrcode';
 	import BackupCodes from '$lib/components/BackupCodes.svelte';
-	import { passkeysSupported, runPasskeyCeremony } from '$lib/client/passkey';
 
 	/**
-	 * Account → Two-factor sign-in: an authenticator app (TOTP), passkeys
-	 * and backup codes. All Supabase calls happen in the account page's
-	 * server actions; this only shows the steps. The QR code is drawn here
-	 * from the otpauth URI the enrol action returns, and the passkey prompt
-	 * runs here with options the passkeyStart action returns.
+	 * Account → Two-factor sign-in: an authenticator app (TOTP) and backup
+	 * codes. All Supabase calls happen in the account page's server actions;
+	 * this only shows the steps. The QR code is drawn here from the otpauth
+	 * URI the enrol action returns. (Passkeys sign in instead of the
+	 * password, not as a second step: see PasskeySettings.)
 	 */
 	type Enrolment = { factorId: string; uri: string; secret: string };
 	type Factor = { id: string; created_at: string };
-	type Passkey = Factor & { name: string };
-	type PasskeyCreate = { factorId: string; challengeId: string; publicKey: Record<string, unknown> };
 
 	let {
 		totpFactors,
-		passkeyFactors,
 		backupCodesLeft = null,
 		required = false,
 		reset = false,
@@ -30,7 +24,6 @@
 		notice
 	}: {
 		totpFactors: Factor[];
-		passkeyFactors: Passkey[];
 		/** Unused backup codes, or null when two-factor sign-in is off (or the count failed). */
 		backupCodesLeft?: number | null;
 		/** Sent here by an admin page that needs two-factor sign-in. */
@@ -45,31 +38,13 @@
 		notice?: string;
 	} = $props();
 
-	const isOn = $derived(totpFactors.length + passkeyFactors.length > 0);
-	const onSince = $derived(
-		[...totpFactors, ...passkeyFactors].map((factor) => factor.created_at).sort()[0] ?? null
-	);
+	const isOn = $derived(totpFactors.length > 0);
+	const onSince = $derived(totpFactors.map((factor) => factor.created_at).sort()[0] ?? null);
 
 	// Kept after a wrong code, when `enroll` (the action result) is replaced.
 	let enrolment = $state<Enrolment | null>(null);
 	let qr = $state('');
 	let busy = $state(false);
-	let passkeyMessage = $state('');
-	let supported = $state(true);
-
-	// Supabase's hosted auth can't enrol passkeys yet ("Enabling of MFA with
-	// WebAuthn not currently supported"), so adding one stays hidden until it can.
-	// Existing passkeys, if any, still show so they can be removed.
-	const PASSKEYS_ENABLED = false;
-
-	// The new credential goes to ?/passkeyFinish through this form.
-	let finishForm = $state<HTMLFormElement>();
-	let pending = $state({ factorId: '', challengeId: '', credential: '' });
-
-	$effect(() => {
-		supported = passkeysSupported();
-	});
-
 	$effect.pre(() => {
 		if (enroll) enrolment = enroll;
 		if (totpFactors.length > 0) enrolment = null;
@@ -92,35 +67,12 @@
 
 	const submit = () => {
 		busy = true;
-		passkeyMessage = '';
 		return async ({ update }: { update: (options?: { reset?: boolean }) => Promise<void> }) => {
 			busy = false;
 			await update();
 		};
 	};
 
-	const startPasskey = () => {
-		busy = true;
-		passkeyMessage = '';
-		return async ({ result, update }: { result: ActionResult; update: (options?: { reset?: boolean }) => Promise<void> }) => {
-			const create =
-				result.type === 'success' ? (result.data?.passkeyCreate as PasskeyCreate | undefined) : undefined;
-			if (!create) {
-				busy = false;
-				await update({ reset: false });
-				return;
-			}
-			const outcome = await runPasskeyCeremony('create', create.publicKey);
-			if (!outcome.ok) {
-				busy = false;
-				passkeyMessage = outcome.cancelled ? 'Passkey not added.' : "Passkey not added. This device couldn't make one.";
-				return;
-			}
-			pending = { factorId: create.factorId, challengeId: create.challengeId, credential: outcome.credential };
-			await tick();
-			finishForm?.requestSubmit();
-		};
-	};
 </script>
 
 <div class="two-factor">
@@ -138,16 +90,13 @@
 	{#if error}
 		<div class="callout callout-danger" role="alert">{error}</div>
 	{/if}
-	{#if passkeyMessage}
-		<div class="callout callout-danger" role="alert">{passkeyMessage}</div>
-	{/if}
 
 	{#if isOn && onSince}
 		<p class="tf-state"><span class="on-dot" aria-hidden="true"></span>On since {formatDate(onSince)}</p>
 	{:else}
 		<p class="sub-hint">
 			Asks for a second step at each sign-in, as well as the password: a code from an authenticator
-			app{PASSKEYS_ENABLED ? ', or a passkey' : ''}.
+			app.
 		</p>
 	{/if}
 
@@ -206,57 +155,11 @@
 		</form>
 	{/if}
 
-	{#if PASSKEYS_ENABLED || passkeyFactors.length > 0}
-	<h4 class="tf-heading">Passkeys</h4>
-	{/if}
-	{#if passkeyFactors.length > 0}
-		<ul class="tf-list">
-			{#each passkeyFactors as passkey (passkey.id)}
-				<li class="tf-row">
-					<span><strong>{passkey.name}</strong> · added {formatDate(passkey.created_at)}</span>
-					<form method="POST" action="?/removePasskey" use:enhance={submit}>
-						<input type="hidden" name="factorId" value={passkey.id} />
-						<button class="btn btn-secondary" type="submit" disabled={busy} aria-label="Remove passkey {passkey.name}">
-							Remove
-						</button>
-					</form>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-	{#if !PASSKEYS_ENABLED}
-		<!-- Adding passkeys is off; see PASSKEYS_ENABLED. -->
-	{:else if supported}
-		<form method="POST" action="?/passkeyStart" class="tf-add-passkey" use:enhance={startPasskey}>
-			<div class="field">
-				<label class="field-label" for="passkey-name">Passkey name</label>
-				<input
-					class="input"
-					id="passkey-name"
-					name="name"
-					type="text"
-					maxlength="40"
-					placeholder="iPhone"
-					autocomplete="off"
-					required
-				/>
-			</div>
-			<button class="btn btn-secondary" type="submit" disabled={busy}>{busy ? 'Waiting…' : 'Add passkey'}</button>
-		</form>
-		<form method="POST" action="?/passkeyFinish" bind:this={finishForm} use:enhance={submit} hidden>
-			<input type="hidden" name="factorId" value={pending.factorId} />
-			<input type="hidden" name="challengeId" value={pending.challengeId} />
-			<input type="hidden" name="credential" value={pending.credential} />
-		</form>
-	{:else}
-		<p class="sub-hint">This browser can't add passkeys.</p>
-	{/if}
-
 	{#if isOn}
 		<h4 class="tf-heading">Backup codes</h4>
 		{#if backupCodesLeft !== null}
 			<p class="sub-hint">
-				{backupCodesLeft === 0 ? 'None left.' : `${backupCodesLeft} left.`} For signing in without the app{PASSKEYS_ENABLED ? ' or a passkey' : ''}.
+				{backupCodesLeft === 0 ? 'None left.' : `${backupCodesLeft} left.`} For signing in without the app.
 			</p>
 		{/if}
 		<form method="POST" action="?/regenerateBackupCodes" use:enhance={submit}>
@@ -307,15 +210,6 @@
 		color: var(--color-ink-muted);
 	}
 
-	.tf-list {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		align-self: stretch;
-	}
 
 	.tf-row {
 		display: flex;
@@ -360,8 +254,7 @@
 		font-size: var(--text-xs);
 	}
 
-	.tf-verify,
-	.tf-add-passkey {
+	.tf-verify {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);

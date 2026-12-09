@@ -1,136 +1,192 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  deletePasskey,
+  listPasskeys,
   parseCredentialJson,
-  parsePasskeyName,
-  startPasskeyChallenge,
-  verifyPasskey,
+  startPasskeyRegistration,
+  startPasskeySignIn,
+  verifyPasskeyRegistration,
+  verifyPasskeySignIn,
   type GoTrueContext,
 } from "./passkeys";
 
-const FACTOR_ID = "11111111-2222-4333-8444-555555555555";
 const CHALLENGE_ID = "66666666-2222-4333-8444-555555555555";
+const PASSKEY_ID = "11111111-2222-4333-8444-555555555555";
 
-function context(response: { status?: number; body: unknown }) {
+function context(response: { status?: number; body: unknown }, { signedIn = true } = {}) {
   const fetchMock = vi.fn(
     async (_url: string, _init: RequestInit) =>
-      new Response(JSON.stringify(response.body), {
+      new Response(response.body === undefined ? null : JSON.stringify(response.body), {
         status: response.status ?? 200,
         headers: { "content-type": "application/json" },
       }),
   );
   const ctx: GoTrueContext = {
     supabaseUrl: "https://project.supabase.co/",
-    anonKey: "anon-key",
-    accessToken: "user-access-token",
-    origin: "https://redports.app",
+    anonKey: "publishable-key",
+    accessToken: signedIn ? "user-access-token" : undefined,
     fetch: fetchMock as unknown as typeof fetch,
   };
   return { ctx, fetchMock };
 }
 
-function sentBody(fetchMock: ReturnType<typeof context>["fetchMock"]) {
-  return JSON.parse(String(fetchMock.mock.calls[0][1].body));
+function call(fetchMock: ReturnType<typeof context>["fetchMock"]) {
+  const [url, init] = fetchMock.mock.calls[0];
+  return {
+    url,
+    method: init.method,
+    headers: init.headers as Record<string, string>,
+    body: init.body ? JSON.parse(String(init.body)) : undefined,
+  };
 }
 
-describe("parsePasskeyName", () => {
-  it("trims, collapses spaces and caps the length", () => {
-    expect(parsePasskeyName("  Work   laptop ")).toBe("Work laptop");
-    expect(parsePasskeyName("x".repeat(60))).toHaveLength(40);
-    expect(parsePasskeyName("   ")).toBeNull();
-    expect(parsePasskeyName(null)).toBeNull();
-  });
-});
+const credential = { id: "Y3JlZA", rawId: "Y3JlZA", type: "public-key", response: {} };
 
-describe("startPasskeyChallenge", () => {
-  it("posts to the factor's challenge endpoint with the user's token", async () => {
+describe("startPasskeyRegistration", () => {
+  it("posts to the registration options endpoint with the user's token", async () => {
     const { ctx, fetchMock } = context({
       body: {
-        id: CHALLENGE_ID,
-        type: "webauthn",
+        challenge_id: CHALLENGE_ID,
         expires_at: 1,
-        webauthn: {
-          type: "request",
-          credential_options: { publicKey: { challenge: "abc", rpId: "redports.app", allowCredentials: [] } },
-        },
+        options: { challenge: "abc", rp: { id: "redports.app" }, user: { id: "dXNlcg", name: "a@example.com", displayName: "" } },
       },
     });
-    const result = await startPasskeyChallenge(ctx, FACTOR_ID, "a@example.com");
+    const result = await startPasskeyRegistration(ctx, "fallback");
 
-    expect(fetchMock.mock.calls[0][0]).toBe(`https://project.supabase.co/auth/v1/factors/${FACTOR_ID}/challenge`);
-    const headers = fetchMock.mock.calls[0][1].headers as Record<string, string>;
-    expect(headers.authorization).toBe("Bearer user-access-token");
-    expect(headers.apikey).toBe("anon-key");
-    expect(sentBody(fetchMock)).toEqual({
-      factorId: FACTOR_ID,
-      webauthn: { rpId: "redports.app", rpOrigins: ["https://redports.app"] },
-    });
+    const sent = call(fetchMock);
+    expect(sent.url).toBe("https://project.supabase.co/auth/v1/passkeys/registration/options");
+    expect(sent.method).toBe("POST");
+    expect(sent.headers.authorization).toBe("Bearer user-access-token");
+    expect(sent.headers.apikey).toBe("publishable-key");
+    expect(sent.body).toEqual({});
     expect(result).toEqual({
       ok: true,
-      factorId: FACTOR_ID,
       challengeId: CHALLENGE_ID,
-      ceremony: "request",
-      publicKey: { challenge: "abc", rpId: "redports.app", allowCredentials: [] },
+      publicKey: {
+        challenge: "abc",
+        rp: { id: "redports.app" },
+        user: { id: "dXNlcg", name: "a@example.com", displayName: "a@example.com" },
+      },
     });
   });
 
-  it("fills a blank user name for registration", async () => {
+  it("fills a blank user name", async () => {
     const { ctx } = context({
-      body: {
-        id: CHALLENGE_ID,
-        type: "webauthn",
-        webauthn: {
-          type: "create",
-          credential_options: { publicKey: { challenge: "abc", user: { id: "dXNlcg", name: "", displayName: "" } } },
-        },
-      },
+      body: { challenge_id: CHALLENGE_ID, options: { publicKey: { challenge: "abc", user: { id: "dXNlcg" } } } },
     });
-    const result = await startPasskeyChallenge(ctx, FACTOR_ID, "a@example.com");
+    const result = await startPasskeyRegistration(ctx, "a@example.com");
     expect(result.ok && result.publicKey.user).toEqual({ id: "dXNlcg", name: "a@example.com", displayName: "a@example.com" });
   });
 
   it("passes on Supabase's status and error code", async () => {
-    const { ctx } = context({ status: 422, body: { code: "mfa_webauthn_verify_not_enabled", msg: "off" } });
-    expect(await startPasskeyChallenge(ctx, FACTOR_ID, "a")).toEqual({
-      ok: false,
-      status: 422,
-      code: "mfa_webauthn_verify_not_enabled",
-    });
+    const { ctx } = context({ status: 403, body: { code: 403, error_code: "insufficient_aal", msg: "AAL2 required" } });
+    expect(await startPasskeyRegistration(ctx, "x")).toEqual({ ok: false, status: 403, code: "insufficient_aal" });
   });
 
-  it("refuses an answer that isn't a WebAuthn challenge", async () => {
-    const { ctx } = context({ body: { id: CHALLENGE_ID, type: "totp" } });
-    expect((await startPasskeyChallenge(ctx, FACTOR_ID, "a")).ok).toBe(false);
+  it("refuses an answer without options", async () => {
+    const { ctx } = context({ body: { challenge_id: CHALLENGE_ID } });
+    expect(await startPasskeyRegistration(ctx, "x")).toEqual({ ok: false, status: 502, code: "unexpected_options" });
   });
 });
 
-describe("verifyPasskey", () => {
-  it("sends the body auth-js sends and returns the new session tokens", async () => {
-    const { ctx, fetchMock } = context({ body: { access_token: "aal2-token", refresh_token: "refresh", expires_in: 3600 } });
-    const credential = { id: "cred", rawId: "cred", type: "public-key", response: {} };
-    const result = await verifyPasskey(ctx, { factorId: FACTOR_ID, challengeId: CHALLENGE_ID, ceremony: "request", credential });
-
-    expect(fetchMock.mock.calls[0][0]).toBe(`https://project.supabase.co/auth/v1/factors/${FACTOR_ID}/verify`);
-    expect(sentBody(fetchMock)).toEqual({
-      challenge_id: CHALLENGE_ID,
-      webauthn: {
-        type: "request",
-        rpId: "redports.app",
-        rpOrigins: ["https://redports.app"],
-        credential_response: credential,
-      },
+describe("verifyPasskeyRegistration", () => {
+  it("sends the body auth-js sends and returns the saved passkey", async () => {
+    const { ctx, fetchMock } = context({
+      body: { id: PASSKEY_ID, friendly_name: "iCloud Keychain", created_at: "2026-12-09T00:00:00Z" },
     });
-    expect(result).toEqual({ ok: true, access_token: "aal2-token", refresh_token: "refresh" });
+    const result = await verifyPasskeyRegistration(ctx, { challengeId: CHALLENGE_ID, credential });
+    const sent = call(fetchMock);
+    expect(sent.url).toBe("https://project.supabase.co/auth/v1/passkeys/registration/verify");
+    expect(sent.body).toEqual({ challenge_id: CHALLENGE_ID, credential });
+    expect(result).toEqual({
+      ok: true,
+      passkey: { id: PASSKEY_ID, name: "iCloud Keychain", createdAt: "2026-12-09T00:00:00Z", lastUsedAt: null },
+    });
   });
 
   it("reports a rejected credential", async () => {
-    const { ctx } = context({ status: 500, body: { code: "unexpected_failure" } });
-    const result = await verifyPasskey(ctx, {
-      factorId: FACTOR_ID,
-      challengeId: CHALLENGE_ID,
-      ceremony: "request",
-      credential: {},
+    const { ctx } = context({ status: 400, body: { error_code: "webauthn_verification_failed" } });
+    expect(await verifyPasskeyRegistration(ctx, { challengeId: CHALLENGE_ID, credential })).toEqual({
+      ok: false,
+      status: 400,
+      code: "webauthn_verification_failed",
     });
-    expect(result).toEqual({ ok: false, status: 500, code: "unexpected_failure" });
+  });
+});
+
+describe("listPasskeys and deletePasskey", () => {
+  it("lists newest first, naming unnamed ones", async () => {
+    const { ctx, fetchMock } = context({
+      body: [
+        { id: "a", created_at: "2026-01-01T00:00:00Z" },
+        { id: "b", friendly_name: "YubiKey", created_at: "2026-02-01T00:00:00Z", last_used_at: "2026-03-01T00:00:00Z" },
+      ],
+    });
+    const result = await listPasskeys(ctx);
+    expect(call(fetchMock).method).toBe("GET");
+    expect(call(fetchMock).body).toBeUndefined();
+    expect(result).toEqual({
+      ok: true,
+      passkeys: [
+        { id: "b", name: "YubiKey", createdAt: "2026-02-01T00:00:00Z", lastUsedAt: "2026-03-01T00:00:00Z" },
+        { id: "a", name: "Passkey", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null },
+      ],
+    });
+  });
+
+  it("deletes by id, and refuses an id that isn't one", async () => {
+    const { ctx, fetchMock } = context({ status: 204, body: undefined });
+    expect(await deletePasskey(ctx, PASSKEY_ID)).toEqual({ ok: true });
+    expect(call(fetchMock)).toMatchObject({
+      url: `https://project.supabase.co/auth/v1/passkeys/${PASSKEY_ID}`,
+      method: "DELETE",
+    });
+    expect(await deletePasskey(ctx, "../factors")).toEqual({ ok: false, status: 400, code: "invalid_id" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("passkey sign-in", () => {
+  it("starts without a user token and sends the Turnstile token", async () => {
+    const { ctx, fetchMock } = context(
+      { body: { challenge_id: CHALLENGE_ID, options: { challenge: "abc", rpId: "redports.app" } } },
+      { signedIn: false },
+    );
+    const result = await startPasskeySignIn(ctx, "turnstile-token");
+    const sent = call(fetchMock);
+    expect(sent.url).toBe("https://project.supabase.co/auth/v1/passkeys/authentication/options");
+    expect(sent.headers.authorization).toBeUndefined();
+    expect(sent.body).toEqual({ gotrue_meta_security: { captcha_token: "turnstile-token" } });
+    expect(result).toEqual({ ok: true, challengeId: CHALLENGE_ID, publicKey: { challenge: "abc", rpId: "redports.app" } });
+  });
+
+  it("passes on a captcha refusal", async () => {
+    const { ctx } = context({ status: 400, body: { code: 400, error_code: "captcha_failed" } }, { signedIn: false });
+    expect(await startPasskeySignIn(ctx, undefined)).toEqual({ ok: false, status: 400, code: "captcha_failed" });
+  });
+
+  it("returns the session tokens, flat or wrapped", async () => {
+    for (const body of [
+      { access_token: "at", refresh_token: "rt", user: {} },
+      { session: { access_token: "at", refresh_token: "rt" }, user: {} },
+    ]) {
+      const { ctx, fetchMock } = context({ body }, { signedIn: false });
+      expect(await verifyPasskeySignIn(ctx, { challengeId: CHALLENGE_ID, credential })).toEqual({
+        ok: true,
+        access_token: "at",
+        refresh_token: "rt",
+      });
+      expect(call(fetchMock).body).toEqual({ challenge_id: CHALLENGE_ID, credential });
+    }
+  });
+
+  it("refuses an answer without a session", async () => {
+    const { ctx } = context({ body: { user: {} } }, { signedIn: false });
+    expect(await verifyPasskeySignIn(ctx, { challengeId: CHALLENGE_ID, credential })).toEqual({
+      ok: false,
+      status: 502,
+      code: "unexpected_verify",
+    });
   });
 });
 

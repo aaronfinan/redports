@@ -52,14 +52,15 @@ In the Supabase dashboard:
 2. **Authentication → Sign In / Providers.** Set the minimum password length to 12 and require lowercase, uppercase letters and digits, so Supabase matches the rule the sign-up form checks. Turn on secure password change. If your copy is just for you, turn off sign-ups once your account exists.
 3. **Authentication → Emails → Notifications.** Turn on the emails for a changed password, a changed email address and an added or removed authenticator app, so people hear about changes to their account.
 4. **Authentication → Emails → SMTP.** Supabase's built-in email is heavily rate-limited, so plug in your own provider. Anything that speaks SMTP will do. `supabase/config.toml` shows the settings used with Cloudflare Email Service if you want a starting point.
-5. **Email templates.** Push the branded ones in `supabase/templates/`:
+5. **Authentication → Passkeys.** Optional. Turn on passkey sign-in, set the relying party ID to your domain (for example `redports.example.com`, no `https://`) and the origin to your address. Changing the ID later makes every saved passkey stop working. Supabase doesn't email anyone when a passkey is added; the web Worker does if it has a `send_email` binding named `EMAIL` (Cloudflare Email Service) that can send from `no-reply@` your domain. Without one, passkeys still work but nobody is told when one is added.
+6. **Email templates.** Push the branded ones in `supabase/templates/`:
 
    ```bash
    SUPABASE_ACCESS_TOKEN=... SUPABASE_PROJECT_REF=... node scripts/sync-supabase-email-templates.mjs
    ```
 
    Make a personal access token at supabase.com/dashboard/account/tokens.
-6. **Keys.** Copy the project URL, the publishable (anon) key and the secret (service role) key. You'll need all three in a minute. The secret key is server-only. Never put it in `.env` or anywhere the browser can see.
+7. **Keys.** Copy the project URL, the publishable (anon) key and the secret (service role) key. You'll need all three in a minute. The secret key is server-only. Never put it in `.env` or anywhere the browser can see.
 
 ## 4. Set up Cloudflare
 
@@ -222,6 +223,7 @@ If you do want it:
 | `CRED_ENCRYPTION_KEY` | Secret | Encrypting Red61 passwords |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | Secret | Telegram |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_TIP_PRODUCT_ID` | Secret | The tip jar |
+| `EMAIL` | `send_email` binding (optional) | The "passkey added" email |
 
 ### Ingest Worker (`apps/ingest`)
 

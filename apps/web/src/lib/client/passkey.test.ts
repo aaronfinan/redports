@@ -106,4 +106,36 @@ describe('credentialToJson', () => {
 			transports: ['internal']
 		});
 	});
+
+	it('falls back to the fields by hand when toJSON throws (password-manager credentials)', () => {
+		const otherRealmBuffer = (bytes: number[]) => {
+			const view = new Uint8Array(bytes);
+			// Looks like an ArrayBuffer but isn't one from this realm.
+			return Object.assign(Object.create(null), { byteLength: view.byteLength, [Symbol.iterator]: view[Symbol.iterator].bind(view) });
+		};
+		const credential = {
+			id: 'Y3JlZA',
+			type: 'public-key',
+			rawId: new Uint8Array([1, 2, 3]).buffer,
+			authenticatorAttachment: null,
+			toJSON() {
+				throw new TypeError("'toJSON' called on an object that does not implement interface PublicKeyCredential.");
+			},
+			getClientExtensionResults() {
+				throw new TypeError('Illegal invocation');
+			},
+			response: {
+				clientDataJSON: new Uint8Array([123, 125]),
+				attestationObject: otherRealmBuffer([4, 5, 6])
+			}
+		} as unknown as PublicKeyCredential;
+		expect(credentialToJson(credential)).toEqual({
+			id: 'Y3JlZA',
+			rawId: 'AQID',
+			type: 'public-key',
+			clientExtensionResults: {},
+			authenticatorAttachment: undefined,
+			response: { clientDataJSON: 'e30', attestationObject: 'BAUG', transports: [] }
+		});
+	});
 });

@@ -16,7 +16,7 @@ declare global {
 			/** Set-Cookie values produced by the Supabase client during this request. */
 			setCookieHeaders: string[];
 			supabase: SupabaseClient;
-			/** PUBLIC_SUPABASE_URL and the anon key, for server calls made without the client (passkeys). */
+			/** PUBLIC_SUPABASE_URL and the anon key, for server calls made without the client (passkeys, $lib/server/passkeys). */
 			supabaseAuth: { url: string; anonKey: string };
 			safeGetSession: () => Promise<{ session: Session | null; user: User | null }>;
 			session: Session | null;

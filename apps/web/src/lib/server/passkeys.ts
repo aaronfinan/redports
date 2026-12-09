@@ -1,24 +1,30 @@
 /**
- * Passkeys (WebAuthn) as a second factor, with every Supabase call on the
- * server.
+ * Passkeys: sign in with a passkey instead of the password, using Supabase
+ * Auth's passkey endpoints (/auth/v1/passkeys/...), with every Supabase
+ * call on the server.
  *
- * auth-js's `mfa.webauthn` helpers run the whole ceremony in one place,
- * which needs the browser. Here it is split:
+ * A passkey replaces the password, not the second step: Supabase Auth
+ * gives a passkey sign-in an aal1 session, so an account with an
+ * authenticator app still goes on to /two-factor. Supabase Auth also
+ * refuses to add or remove a passkey from an aal1 session when the account
+ * has two-factor sign-in on.
  *
- *   1. server: `mfa.enroll({ factorType: "webauthn" })` (enrolment only),
- *      then POST /auth/v1/factors/{id}/challenge with the user's access
- *      token. Supabase Auth answers with the WebAuthn options as standard
- *      JSON (binary fields base64url), which go to the page as they are.
+ * auth-js's registerPasskey/signInWithPasskey run the whole ceremony in the
+ * browser. Here it is split:
+ *
+ *   1. server: POST .../registration/options (with the user's token) or
+ *      .../authentication/options (with a Turnstile token). Supabase Auth
+ *      answers `{ challenge_id, options, expires_at }`, where `options` is
+ *      standard WebAuthn JSON (binary fields base64url). It goes to the
+ *      page as it is.
  *   2. browser: navigator.credentials.create/get, then the credential as
  *      standard JSON (PublicKeyCredential.toJSON()).
- *   3. server: POST /auth/v1/factors/{id}/verify with
- *      `{ challenge_id, webauthn: { type, rpId, rpOrigins, credential_response } }`,
- *      the same body auth-js's mfa.verify sends once it has serialised the
- *      credential. The answer is an AAL2 session, saved with setSession.
+ *   3. server: POST .../registration/verify or .../authentication/verify
+ *      with `{ challenge_id, credential }`, the body auth-js sends. Signing
+ *      in answers with a session, saved with setSession.
  *
  * The relying party (ID, origins, display name) is Supabase Auth's own
- * configuration (webauthn_rp_*); rpId/rpOrigins are sent as auth-js sends
- * them.
+ * configuration (webauthn_rp_*).
  */
 
 export type PasskeyCeremony = "create" | "request";
@@ -26,26 +32,33 @@ export type PasskeyCeremony = "create" | "request";
 export interface GoTrueContext {
   /** PUBLIC_SUPABASE_URL */
   supabaseUrl: string;
-  /** PUBLIC_SUPABASE_ANON_KEY */
+  /** PUBLIC_SUPABASE_ANON_KEY (the publishable key) */
   anonKey: string;
-  /** The signed-in user's access token (already checked with getUser). */
-  accessToken: string;
-  /** The page's origin, e.g. https://redports.app. */
-  origin: string;
+  /** The signed-in user's access token (already checked with getUser). Absent when signing in. */
+  accessToken?: string;
   fetch?: typeof fetch;
 }
 
-export interface PasskeyChallenge {
-  factorId: string;
+export interface PasskeyOptions {
   challengeId: string;
-  ceremony: PasskeyCeremony;
   /** PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON. */
   publicKey: Record<string, unknown>;
 }
 
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface PasskeySessionTokens {
+  access_token: string;
+  refresh_token: string;
+}
+
 export type GoTrueFailure = { ok: false; status: number; code: string | null };
 
-export const PASSKEY_NAME_MAX_LENGTH = 40;
 /** A credential JSON is around 1-2 KB; anything far bigger isn't one. */
 export const PASSKEY_CREDENTIAL_MAX_LENGTH = 16_384;
 
@@ -56,38 +69,26 @@ export function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }
 
-/** Trimmed, single spaces, at most 40 characters. Null when empty. */
-export function parsePasskeyName(value: FormDataEntryValue | null): string | null {
-  const name = String(value ?? "")
-    .replace(/[\u0000-\u001F\u007F]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!name) return null;
-  return name.slice(0, PASSKEY_NAME_MAX_LENGTH);
-}
-
-function rpFor(origin: string): { rpId: string; rpOrigins: string[] } {
-  const url = new URL(origin);
-  return { rpId: url.hostname, rpOrigins: [url.origin] };
-}
-
-async function goTruePost(
+async function goTrue(
   context: GoTrueContext,
+  method: "GET" | "POST" | "DELETE",
   path: string,
-  body: unknown,
+  body?: unknown,
 ): Promise<{ ok: true; data: unknown } | GoTrueFailure> {
   const doFetch = context.fetch ?? fetch;
+  const headers: Record<string, string> = {
+    apikey: context.anonKey,
+    "x-supabase-api-version": "2024-01-01",
+  };
+  if (context.accessToken) headers.authorization = `Bearer ${context.accessToken}`;
+  if (body !== undefined) headers["content-type"] = "application/json;charset=UTF-8";
+
   let response: Response;
   try {
     response = await doFetch(`${context.supabaseUrl.replace(/\/+$/, "")}/auth/v1${path}`, {
-      method: "POST",
-      headers: {
-        apikey: context.anonKey,
-        authorization: `Bearer ${context.accessToken}`,
-        "content-type": "application/json;charset=UTF-8",
-        "x-supabase-api-version": "2024-01-01",
-      },
-      body: JSON.stringify(body),
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     return { ok: false, status: 0, code: null };
@@ -95,97 +96,131 @@ async function goTruePost(
 
   let data: unknown = null;
   try {
-    data = await response.json();
+    const text = await response.text();
+    data = text ? JSON.parse(text) : null;
   } catch {
     data = null;
   }
   if (!response.ok) {
+    const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
     const code =
-      data && typeof data === "object" && "code" in data && typeof data.code === "string"
-        ? data.code
-        : data && typeof data === "object" && "error_code" in data && typeof data.error_code === "string"
-          ? data.error_code
-          : null;
+      typeof record.error_code === "string" ? record.error_code : typeof record.code === "string" ? record.code : null;
     return { ok: false, status: response.status, code };
   }
   return { ok: true, data };
 }
 
+function optionsFrom(data: unknown): PasskeyOptions | null {
+  const record = data as { challenge_id?: unknown; options?: unknown } | null;
+  if (!record || typeof record.challenge_id !== "string" || !isUuid(record.challenge_id)) return null;
+  if (!record.options || typeof record.options !== "object" || Array.isArray(record.options)) return null;
+  // Some servers wrap the options as { publicKey: {...} }; take either shape.
+  const options = record.options as Record<string, unknown>;
+  const publicKey =
+    options.publicKey && typeof options.publicKey === "object"
+      ? (options.publicKey as Record<string, unknown>)
+      : options;
+  if (typeof publicKey.challenge !== "string") return null;
+  return { challengeId: record.challenge_id, publicKey: { ...publicKey } };
+}
+
 /**
- * Starts a ceremony for a WebAuthn factor: "create" for an unverified
- * (just enrolled) factor, "request" for a verified one.
+ * Add a passkey, step 1: the options for navigator.credentials.create.
  * `fallbackUserName` fills user.name/displayName when Supabase leaves them
- * blank (browsers refuse a blank name), as auth-js does.
+ * blank (browsers refuse a blank name).
  */
-export async function startPasskeyChallenge(
+export async function startPasskeyRegistration(
   context: GoTrueContext,
-  factorId: string,
   fallbackUserName: string,
-): Promise<({ ok: true } & PasskeyChallenge) | GoTrueFailure> {
-  const result = await goTruePost(context, `/factors/${factorId}/challenge`, {
-    factorId,
-    webauthn: rpFor(context.origin),
-  });
+): Promise<({ ok: true } & PasskeyOptions) | GoTrueFailure> {
+  const result = await goTrue(context, "POST", "/passkeys/registration/options", {});
   if (!result.ok) return result;
-
-  const data = result.data as {
-    id?: unknown;
-    type?: unknown;
-    webauthn?: { type?: unknown; credential_options?: { publicKey?: unknown } };
-  } | null;
-  const ceremony = data?.webauthn?.type;
-  const publicKey = data?.webauthn?.credential_options?.publicKey;
-  if (
-    data?.type !== "webauthn" ||
-    typeof data.id !== "string" ||
-    (ceremony !== "create" && ceremony !== "request") ||
-    !publicKey ||
-    typeof publicKey !== "object"
-  ) {
-    return { ok: false, status: 502, code: "unexpected_challenge" };
+  const options = optionsFrom(result.data);
+  if (!options || !options.publicKey.user || typeof options.publicKey.user !== "object") {
+    return { ok: false, status: 502, code: "unexpected_options" };
   }
-
-  const options = { ...(publicKey as Record<string, unknown>) };
-  if (ceremony === "create" && options.user && typeof options.user === "object") {
-    const user = { ...(options.user as Record<string, unknown>) };
-    if (!user.name) user.name = fallbackUserName;
-    if (!user.displayName) user.displayName = user.name;
-    options.user = user;
-  }
-
-  return { ok: true, factorId, challengeId: data.id, ceremony, publicKey: options };
+  const user = { ...(options.publicKey.user as Record<string, unknown>) };
+  if (!user.name) user.name = fallbackUserName;
+  if (!user.displayName) user.displayName = user.name;
+  return { ok: true, challengeId: options.challengeId, publicKey: { ...options.publicKey, user } };
 }
 
-export interface PasskeySessionTokens {
-  access_token: string;
-  refresh_token: string;
+function passkeyFrom(item: unknown): Passkey | null {
+  const record = item as Record<string, unknown> | null;
+  if (!record || typeof record.id !== "string" || typeof record.created_at !== "string") return null;
+  return {
+    id: record.id,
+    name: typeof record.friendly_name === "string" && record.friendly_name.trim() ? record.friendly_name.trim() : "Passkey",
+    createdAt: record.created_at,
+    lastUsedAt: typeof record.last_used_at === "string" ? record.last_used_at : null,
+  };
 }
 
-/** Checks the credential with Supabase Auth. Success is an AAL2 session. */
-export async function verifyPasskey(
+/** Add a passkey, step 2: Supabase Auth checks the new credential and saves it. */
+export async function verifyPasskeyRegistration(
   context: GoTrueContext,
-  params: {
-    factorId: string;
-    challengeId: string;
-    ceremony: PasskeyCeremony;
-    credential: Record<string, unknown>;
-  },
-): Promise<({ ok: true } & PasskeySessionTokens) | GoTrueFailure> {
-  const result = await goTruePost(context, `/factors/${params.factorId}/verify`, {
+  params: { challengeId: string; credential: Record<string, unknown> },
+): Promise<({ ok: true } & { passkey: Passkey }) | GoTrueFailure> {
+  const result = await goTrue(context, "POST", "/passkeys/registration/verify", {
     challenge_id: params.challengeId,
-    webauthn: {
-      type: params.ceremony,
-      ...rpFor(context.origin),
-      credential_response: params.credential,
-    },
+    credential: params.credential,
   });
   if (!result.ok) return result;
+  const passkey = passkeyFrom(result.data);
+  if (!passkey) return { ok: false, status: 502, code: "unexpected_verify" };
+  return { ok: true, passkey };
+}
 
-  const data = result.data as { access_token?: unknown; refresh_token?: unknown } | null;
-  if (typeof data?.access_token !== "string" || typeof data.refresh_token !== "string") {
+/** The signed-in user's passkeys, newest first. */
+export async function listPasskeys(context: GoTrueContext): Promise<({ ok: true } & { passkeys: Passkey[] }) | GoTrueFailure> {
+  const result = await goTrue(context, "GET", "/passkeys");
+  if (!result.ok) return result;
+  if (!Array.isArray(result.data)) return { ok: false, status: 502, code: "unexpected_list" };
+  const passkeys = result.data.map(passkeyFrom).filter((item): item is Passkey => item !== null);
+  passkeys.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { ok: true, passkeys };
+}
+
+export async function deletePasskey(context: GoTrueContext, passkeyId: string): Promise<{ ok: true } | GoTrueFailure> {
+  if (!isUuid(passkeyId)) return { ok: false, status: 400, code: "invalid_id" };
+  const result = await goTrue(context, "DELETE", `/passkeys/${passkeyId}`);
+  return result.ok ? { ok: true } : result;
+}
+
+/** Sign in with a passkey, step 1: the options for navigator.credentials.get. Needs the Turnstile token. */
+export async function startPasskeySignIn(
+  context: GoTrueContext,
+  captchaToken: string | undefined,
+): Promise<({ ok: true } & PasskeyOptions) | GoTrueFailure> {
+  const result = await goTrue(context, "POST", "/passkeys/authentication/options", {
+    gotrue_meta_security: { captcha_token: captchaToken },
+  });
+  if (!result.ok) return result;
+  const options = optionsFrom(result.data);
+  if (!options) return { ok: false, status: 502, code: "unexpected_options" };
+  return { ok: true, ...options };
+}
+
+/** Sign in with a passkey, step 2: Supabase Auth checks the signed challenge. Success is an aal1 session. */
+export async function verifyPasskeySignIn(
+  context: GoTrueContext,
+  params: { challengeId: string; credential: Record<string, unknown> },
+): Promise<({ ok: true } & PasskeySessionTokens) | GoTrueFailure> {
+  const result = await goTrue(context, "POST", "/passkeys/authentication/verify", {
+    challenge_id: params.challengeId,
+    credential: params.credential,
+  });
+  if (!result.ok) return result;
+  const data = result.data as { access_token?: unknown; refresh_token?: unknown; session?: unknown } | null;
+  // The token response, or (in some versions) the same wrapped in `session`.
+  const tokens = (data?.session && typeof data.session === "object" ? data.session : data) as {
+    access_token?: unknown;
+    refresh_token?: unknown;
+  } | null;
+  if (typeof tokens?.access_token !== "string" || typeof tokens.refresh_token !== "string") {
     return { ok: false, status: 502, code: "unexpected_verify" };
   }
-  return { ok: true, access_token: data.access_token, refresh_token: data.refresh_token };
+  return { ok: true, access_token: tokens.access_token, refresh_token: tokens.refresh_token };
 }
 
 function isBase64Url(value: unknown, { optional = false } = {}): boolean {

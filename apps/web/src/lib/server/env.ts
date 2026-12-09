@@ -7,6 +7,7 @@
 import type { Queue } from "@cloudflare/workers-types";
 import type { PushSendMessage } from "@redports/core";
 import { env as workerEnv } from "cloudflare:workers";
+import type { EmailSender } from "$lib/server/security-email";
 
 export interface AppEnv {
   SUPABASE_URL: string;
@@ -26,6 +27,8 @@ export interface AppEnv {
   BROADCAST_QUEUE: Queue<{ deliveryId: string }>;
   /** `redports-push-sends`: test and report-added pushes, sent by the ingest Worker. */
   PUSH_QUEUE: Queue<PushSendMessage>;
+  /** Cloudflare Email Service `send_email` binding, for security notices. Optional. */
+  EMAIL?: EmailSender;
 }
 
 /**

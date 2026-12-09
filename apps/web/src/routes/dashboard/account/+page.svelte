@@ -7,6 +7,7 @@
 	import SignOutButton from '$lib/components/SignOutButton.svelte';
 	import TehoProductCredit from '$lib/components/TehoProductCredit.svelte';
 	import TelegramLinkPanel from '$lib/components/TelegramLinkPanel.svelte';
+	import PasskeySettings from '$lib/components/PasskeySettings.svelte';
 	import TwoFactorSettings from '$lib/components/TwoFactorSettings.svelte';
 	import { storedDeviceId, unsubscribeThisDevice } from '$lib/client/push';
 	import { formatAge } from '$lib/live-report';
@@ -65,17 +66,17 @@
 	}
 
 	const twoFactorNotice = $derived(
-		form?.passkeyAdded
-			? 'Passkey added.'
-			: form?.twoFactorEnabled
-				? 'Two-factor sign-in is on.'
-				: form?.twoFactorDisabled
-					? 'Two-factor sign-in is off.'
-					: form?.factorRemoved === 'totp'
-						? 'Authenticator app removed.'
-						: form?.factorRemoved === 'webauthn'
-							? 'Passkey removed.'
-							: undefined
+		form?.twoFactorEnabled
+			? 'Two-factor sign-in is on.'
+			: form?.twoFactorDisabled
+				? 'Two-factor sign-in is off.'
+				: form?.factorRemoved === 'totp'
+					? 'Authenticator app removed.'
+					: undefined
+	);
+
+	const passkeyNotice = $derived(
+		form?.passkeyAdded ? 'Passkey added.' : form?.passkeyRemoved ? 'Passkey removed.' : undefined
 	);
 
 	function formatDate(value: string | null): string {
@@ -127,16 +128,23 @@
 		</form>
 	{/if}
 
+	<h3 id="passkeys" class="sub-heading two-factor-heading">Passkeys</h3>
+	<PasskeySettings
+		passkeys={data.passkeys}
+		twoFactorOn={data.totpFactors.length > 0}
+		error={form?.passkeyError}
+		notice={passkeyNotice}
+	/>
+
 	<h3 id="two-factor" class="sub-heading two-factor-heading">Two-factor sign-in</h3>
 	<TwoFactorSettings
 		totpFactors={data.totpFactors}
-		passkeyFactors={data.passkeyFactors}
 		backupCodesLeft={data.backupCodesLeft}
 		required={data.twoFactorRequired}
 		reset={data.twoFactorReset}
 		enroll={form?.enroll}
 		backupCodes={form?.backupCodes}
-		error={form?.twoFactorError ?? form?.passkeyError ?? form?.backupCodesError}
+		error={form?.twoFactorError ?? form?.backupCodesError}
 		notice={twoFactorNotice}
 	/>
 </section>
