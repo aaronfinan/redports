@@ -1,4 +1,9 @@
-import { routeBroadcastRecipient, type BroadcastChannel } from "@redports/core";
+import {
+  routeBroadcastRecipient,
+  type BroadcastAudience,
+  type BroadcastChannel,
+  type BroadcastEmailKind,
+} from "@redports/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppEnv } from "$lib/server/env";
 
@@ -21,8 +26,14 @@ export async function createAndQueueBroadcast(
     title: string;
     message: string;
     createdBy: string;
+    /** Defaults to "app": push devices, otherwise Telegram. */
+    audience?: BroadcastAudience;
+    /** Email broadcasts only. Defaults to "feature". */
+    emailKind?: BroadcastEmailKind;
   },
 ): Promise<{ ok: true; broadcastId: string; queued: number; skipped: number } | { ok: false; error: string }> {
+  const audience = input.audience ?? "app";
+  const emailKind = audience === "email" ? (input.emailKind ?? "feature") : null;
   const title = input.title.trim();
   const message = input.message.trim();
   if (!title) return { ok: false, error: "Enter a broadcast title." };
@@ -33,24 +44,30 @@ export async function createAndQueueBroadcast(
 
   const { data: profiles, error: profilesError } = await supabase
     .from("profiles")
-    .select("id, telegram_chat_id, telegram_linked_at");
+    .select("id, email, broadcast_emails, telegram_chat_id, telegram_linked_at");
 
   if (profilesError) {
     return { ok: false, error: profilesError.message };
   }
 
-  // Push devices first, otherwise Telegram. Only the user IDs.
-  const { data: pushRows, error: pushError } = await supabase.from("push_subscriptions").select("user_id");
-  if (pushError) {
-    return { ok: false, error: pushError.message };
+  // Push devices first, otherwise Telegram. Only the user IDs, and only
+  // when the broadcast goes to the app.
+  const withPush = new Set<string>();
+  if (audience === "app") {
+    const { data: pushRows, error: pushError } = await supabase.from("push_subscriptions").select("user_id");
+    if (pushError) {
+      return { ok: false, error: pushError.message };
+    }
+    for (const row of pushRows ?? []) withPush.add(row.user_id as string);
   }
-  const withPush = new Set((pushRows ?? []).map((row) => row.user_id as string));
 
   const { data: broadcast, error: broadcastError } = await supabase
     .from("broadcasts")
     .insert({
       title,
       message,
+      channel: audience,
+      email_kind: emailKind,
       status: "queued",
       created_by: input.createdBy,
       started_at: new Date().toISOString(),
@@ -71,18 +88,24 @@ export async function createAndQueueBroadcast(
   }> = [];
 
   for (const profile of profiles ?? []) {
-    const routing = routeBroadcastRecipient({
-      userId: profile.id,
-      hasPushDevice: withPush.has(profile.id),
-      telegramChatId: profile.telegram_chat_id as number | null,
-      telegramLinkedAt: profile.telegram_linked_at as string | null,
-    });
+    const routing = routeBroadcastRecipient(
+      {
+        userId: profile.id,
+        hasPushDevice: withPush.has(profile.id),
+        telegramChatId: profile.telegram_chat_id as number | null,
+        telegramLinkedAt: profile.telegram_linked_at as string | null,
+        email: profile.email as string | null,
+        broadcastEmails: profile.broadcast_emails as boolean,
+      },
+      audience,
+      emailKind ?? undefined,
+    );
 
     if (!routing.channel) {
       deliveryRows.push({
         broadcast_id: broadcast.id,
         user_id: profile.id,
-        channel: "push",
+        channel: audience === "email" ? "email" : "push",
         status: "skipped",
         error: routing.skipReason,
       });

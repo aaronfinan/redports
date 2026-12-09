@@ -1,4 +1,5 @@
 import { fail } from "@sveltejs/kit";
+import { isBroadcastAudience, isBroadcastEmailKind } from "@redports/core";
 import { createAndQueueBroadcast, getBroadcastDetail, listBroadcasts } from "$lib/server/admin/broadcasts";
 import { getAdminSupabase, requireAdmin } from "$lib/server/admin/auth";
 import { requireEnv } from "$lib/server/env";
@@ -26,11 +27,21 @@ export const actions: Actions = {
     const form = await request.formData();
     const title = String(form.get("title") ?? "");
     const message = String(form.get("message") ?? "");
+    const audience = form.get("audience") ?? "app";
+    if (!isBroadcastAudience(audience)) {
+      return fail(400, { error: "Choose where the broadcast goes." });
+    }
+    const emailKind = form.get("emailKind") ?? "feature";
+    if (audience === "email" && !isBroadcastEmailKind(emailKind)) {
+      return fail(400, { error: "Choose feature news or a service notice." });
+    }
 
     const result = await createAndQueueBroadcast(supabase, env, {
       title,
       message,
       createdBy: admin.userId,
+      audience,
+      emailKind: audience === "email" && isBroadcastEmailKind(emailKind) ? emailKind : undefined,
     });
 
     if (!result.ok) {
@@ -38,7 +49,7 @@ export const actions: Actions = {
     }
 
     return {
-      success: `Broadcast queued to ${result.queued} recipient(s). ${result.skipped} skipped.`,
+      success: `${audience === "email" ? (emailKind === "service" ? "Service notice" : "Feature email") : "Broadcast"} queued to ${result.queued} recipient(s). ${result.skipped} skipped.`,
       broadcastId: result.broadcastId,
     };
   },

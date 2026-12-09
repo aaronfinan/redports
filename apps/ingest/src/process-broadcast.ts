@@ -1,4 +1,11 @@
-import { buildBroadcastPushPayload, TelegramClient, isRetryableBroadcastError } from "@redports/core";
+import {
+  buildBroadcastEmail,
+  buildBroadcastPushPayload,
+  TelegramClient,
+  isRetryableBroadcastError,
+  isRetryableEmailError,
+  noReplyEmailFrom,
+} from "@redports/core";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Env, BroadcastDeliveryMessage } from "./env";
 import { sendToUserDevices, type PushFanOutResult, type PushSender } from "./push-fanout";
@@ -9,16 +16,20 @@ interface DeliveryRow {
   id: string;
   broadcast_id: string;
   user_id: string;
-  /** Typed loosely: anything other than telegram or push is closed out below. */
+  /** Typed loosely: anything other than telegram, push or email is closed out below. */
   channel: string;
   status: "queued" | "sent" | "failed" | "skipped";
   attempts: number;
   broadcasts: {
     title: string;
     message: string;
+    email_kind: string | null;
   } | null;
   profiles: {
     telegram_chat_id: number | null;
+    email: string | null;
+    broadcast_emails: boolean | null;
+    email_unsubscribe_token: string | null;
   } | null;
 }
 
@@ -29,7 +40,7 @@ async function loadDelivery(
   const { data, error } = await supabase
     .from("broadcast_deliveries")
     .select(
-      "id, broadcast_id, user_id, channel, status, attempts, broadcasts(title, message), profiles(telegram_chat_id)",
+      "id, broadcast_id, user_id, channel, status, attempts, broadcasts(title, message, email_kind), profiles(telegram_chat_id, email, broadcast_emails, email_unsubscribe_token)",
     )
     .eq("id", deliveryId)
     .maybeSingle();
@@ -219,6 +230,68 @@ export async function processBroadcastDelivery(
     await markDelivery(supabase, delivery.id, {
       status: retry ? "queued" : "failed",
       error: result.status === "retryable" ? "Push services unavailable" : "Push rejected by every device",
+      attempts,
+    });
+    await refreshBroadcastCounts(supabase, delivery.broadcast_id);
+    return retry ? "retry" : "ack";
+  }
+
+  if (delivery.channel === "email") {
+    // Anything but an explicit service notice is treated as feature news.
+    const kind = broadcast.email_kind === "service" ? "service" : "feature";
+    // Checked again here: the setting may have changed since it was queued.
+    if (kind === "feature" && profile?.broadcast_emails === false) {
+      await markDelivery(supabase, delivery.id, { status: "skipped", error: "Feature emails turned off", attempts });
+      await refreshBroadcastCounts(supabase, delivery.broadcast_id);
+      return "ack";
+    }
+    const to = profile?.email?.trim();
+    if (!to || (kind === "feature" && !profile?.email_unsubscribe_token)) {
+      await markDelivery(supabase, delivery.id, { status: "skipped", error: "No email address", attempts });
+      await refreshBroadcastCounts(supabase, delivery.broadcast_id);
+      return "ack";
+    }
+    if (!env.EMAIL) {
+      await markDelivery(supabase, delivery.id, { status: "failed", error: "Email sending not set up", attempts });
+      await refreshBroadcastCounts(supabase, delivery.broadcast_id);
+      return "ack";
+    }
+
+    const email = buildBroadcastEmail({
+      title: broadcast.title,
+      message: broadcast.message,
+      siteUrl: env.SITE_URL,
+      kind,
+      unsubscribeToken: profile?.email_unsubscribe_token,
+    });
+
+    let code: string;
+    try {
+      const sent = await env.EMAIL.send({ from: noReplyEmailFrom(env.SITE_URL), to, ...email });
+      await markDelivery(supabase, delivery.id, {
+        status: "sent",
+        providerMessageId: sent?.messageId ?? null,
+        attempts,
+      });
+      await logSystemMessage(supabase, delivery, broadcast.message, {
+        kind: "admin_broadcast",
+        broadcastId: delivery.broadcast_id,
+        deliveryId: delivery.id,
+        channel: "email",
+        emailKind: kind,
+      });
+      await refreshBroadcastCounts(supabase, delivery.broadcast_id);
+      return "ack";
+    } catch (err) {
+      code = err && typeof err === "object" && "code" in err ? String(err.code) : "unknown";
+    }
+
+    // The code only: Email Service messages can quote the address.
+    console.error(`Broadcast delivery ${delivery.id}: email send failed (${code}).`);
+    const retry = isRetryableEmailError(code) && attempts < MAX_ATTEMPTS;
+    await markDelivery(supabase, delivery.id, {
+      status: retry ? "queued" : "failed",
+      error: `Email not sent (${code})`,
       attempts,
     });
     await refreshBroadcastCounts(supabase, delivery.broadcast_id);

@@ -45,10 +45,15 @@
 	let showSold = $state(true);
 	let showGross = $state(true);
 	let contentForm = $state<HTMLFormElement>();
+	let savingEmails = $state(false);
+	let emailsMessage = $state('');
+	let broadcastEmails = $state(true);
+	let emailsForm = $state<HTMLFormElement>();
 
 	$effect.pre(() => {
 		showSold = data.notifyShowSold;
 		showGross = data.notifyShowGross;
+		broadcastEmails = data.broadcastEmails;
 	});
 
 	onMount(() => {
@@ -276,6 +281,43 @@
 	<p class="inline-status" class:is-error={Boolean(form?.deviceError)} aria-live="polite">
 		{form?.deviceError ?? deviceMessage}
 	</p>
+
+	<h3 class="sub-heading" id="feature-emails">Email</h3>
+	<form
+		method="POST"
+		action="?/broadcastEmails"
+		bind:this={emailsForm}
+		class="content-form"
+		use:enhance={() => {
+			savingEmails = true;
+			emailsMessage = '';
+			return async ({ result, update }) => {
+				savingEmails = false;
+				await update({ reset: false });
+				emailsMessage = result.type === 'success' ? 'Saved.' : "Couldn't save. Try again.";
+			};
+		}}
+	>
+		<label class="toggle-row">
+			<span class="toggle-copy">
+				<span class="toggle-title">Feature news</span>
+				<span class="toggle-sub">Occasional emails about new features. Service notices, such as outages, and sign-in emails always arrive.</span>
+			</span>
+			<input
+				class="toggle"
+				type="checkbox"
+				role="switch"
+				name="broadcastEmails"
+				bind:checked={broadcastEmails}
+				disabled={savingEmails}
+				onchange={() => emailsForm?.requestSubmit()}
+			/>
+		</label>
+		<noscript><button class="btn btn-secondary btn-sm" type="submit">Save</button></noscript>
+		<p class="inline-status" class:is-error={Boolean(form?.emailsError)} aria-live="polite">
+			{savingEmails ? 'Saving…' : (form?.emailsError ?? emailsMessage)}
+		</p>
+	</form>
 </section>
 
 <section id="telegram" class="panel section-block telegram-section" aria-labelledby="telegram-heading">

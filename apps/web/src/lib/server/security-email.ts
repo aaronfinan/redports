@@ -9,16 +9,10 @@
  * email) nothing is sent.
  */
 
+import { noReplyEmailFrom } from "@redports/core";
+
 /** no-reply@ the site's own domain (it must be onboarded to Cloudflare Email Service). */
-export function securityEmailFrom(siteUrl: string): { email: string; name: string } {
-  let host = "redports.app";
-  try {
-    host = new URL(siteUrl).hostname.replace(/^www\./, "") || host;
-  } catch {
-    // Keep the default.
-  }
-  return { email: `no-reply@${host}`, name: "Redports" };
-}
+export const securityEmailFrom = noReplyEmailFrom;
 
 /** The part of the `send_email` binding used here. */
 export interface EmailSender {

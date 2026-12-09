@@ -109,7 +109,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
       .from("push_subscriptions")
       .select("id, device_label, created_at, last_success_at")
       .order("created_at", { ascending: false }),
-    locals.supabase.from("profiles").select("notify_show_sold, notify_show_gross").eq("id", userId).maybeSingle(),
+    locals.supabase.from("profiles").select("notify_show_sold, notify_show_gross, broadcast_emails").eq("id", userId).maybeSingle(),
     locals.supabase
       .from("reports")
       .select("id", { count: "exact", head: true })
@@ -143,6 +143,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     devices: (devices.data ?? []) as PushDevice[],
     notifyShowSold: prefs.data?.notify_show_sold !== false,
     notifyShowGross: prefs.data?.notify_show_gross !== false,
+    broadcastEmails: prefs.data?.broadcast_emails !== false,
     telegramReportCount: telegramReports.count ?? 0,
     totpFactors,
     // null: the list couldn't be read (or passkeys are off in Supabase Auth).
@@ -168,6 +169,21 @@ export const actions: Actions = {
       return fail(400, { contentError: "Couldn't save. Try again." });
     }
     return { contentSaved: true };
+  },
+
+  /** Account → Notifications: whether feature-news emails (admin broadcasts) arrive. */
+  broadcastEmails: async ({ request, locals }) => {
+    const form = await request.formData();
+    const on = form.get("broadcastEmails") === "on";
+    const { error } = await locals.supabase
+      .from("profiles")
+      .update({ broadcast_emails: on })
+      .eq("id", locals.user!.id);
+    if (error) {
+      console.error(`Feature email setting update failed (${error.code ?? "unknown"}).`);
+      return fail(400, { emailsError: "Couldn't save. Try again." });
+    }
+    return { emailsSaved: true };
   },
 
   /** Removes another device's push subscription (RLS: own rows only). */

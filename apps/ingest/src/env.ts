@@ -38,4 +38,22 @@ export interface Env {
 
   /** HMAC key for "Only when sales change" fingerprints. Never stored in the database. */
   FINGERPRINT_KEY: string;
+
+  /**
+   * Cloudflare Email Service `send_email` binding, for broadcasts sent by
+   * email. Optional: without it, email broadcasts fail with a clear error.
+   */
+  EMAIL?: EmailSender;
+}
+
+/** The part of the `send_email` binding used here. */
+export interface EmailSender {
+  send(message: {
+    from: { email: string; name: string };
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+    headers?: Record<string, string>;
+  }): Promise<{ messageId: string }>;
 }

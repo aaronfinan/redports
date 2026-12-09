@@ -142,7 +142,7 @@ Open your address, sign up and confirm your email. Then in the Supabase SQL edit
 update public.profiles set is_admin = true where email = 'you@example.com';
 ```
 
-Sign out and back in, and the admin pages appear under Account. From there you can raise anyone's report limit (10 by default) and send broadcasts.
+Sign out and back in, and the admin pages appear under Account. From there you can raise anyone's report limit (10 by default) and send broadcasts, to the app and Telegram or by email. Email broadcasts need a `send_email` binding named `EMAIL` on the ingest Worker that can send from `no-reply@` your domain; an email is either feature news, which links to a page where people can turn it off, or a service notice (outages, maintenance), which reaches everyone.
 
 ## 6. Telegram (optional)
 
@@ -236,3 +236,4 @@ If you do want it:
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Secret | Sending push notifications |
 | `VAPID_PREVIOUS_PUBLIC_KEY`, `VAPID_PREVIOUS_PRIVATE_KEY` | Secret, rotation only | Old devices during a key change |
 | `TELEGRAM_BOT_TOKEN` | Secret | Telegram daily updates |
+| `EMAIL` | `send_email` binding (optional) | Broadcasts sent by email |
