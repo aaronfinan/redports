@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { base64UrlEncode, dailyFingerprint, Red61FetchError, type PushResult } from "@redports/core";
 import type { Env } from "../src/env";
-import { loadCurrencyOverrides, processReport } from "../src/process-report";
+import { dailyGroupFromMessage, loadCurrencyOverrides, processReport, processReportGroup, processSharedReport } from "../src/process-report";
 import { createSupabaseStub, type RecordedCall, type TableResult } from "./supabase-stub";
 
 const fetchRed61Report = vi.fn();
@@ -590,5 +590,194 @@ describe("processReport: Only when sales change", () => {
       sendPush: pushAll(() => ({ status: "retryable", httpStatus: 503, reason: "HTTP 503" })),
     });
     for (const update of reportUpdates(calls)) expect(update.values).not.toHaveProperty("last_sent_fingerprint");
+  });
+});
+
+describe("processSharedReport: a recipient's daily update", () => {
+  const recipientRow = { ...baseReport, user_id: "recipient-1", daily_update_mode: "on_change" };
+
+  function setupShared(report: Record<string, unknown> | null, overrides: Partial<Record<string, TableResult>> = {}) {
+    return createSupabaseStub((call: RecordedCall) => {
+      if (call.op === "rpc" && call.table === "claim_share_daily_check") return overrides.claim ?? { data: CLAIM, error: null };
+      if (call.op === "rpc" && call.table === "defer_share_daily_check") return overrides.defer ?? { data: "deferred", error: null };
+      if (call.op === "rpc" && call.table === "prune_push_subscriptions") return { data: 0, error: null };
+      if (call.table === "report_shares_due_daily") return overrides.due ?? { data: report, error: null };
+      if (call.table === "push_subscriptions" && call.op === "select") return { data: devices, error: null };
+      return undefined;
+    });
+  }
+
+  const shareUpdates = (calls: RecordedCall[]) => calls.filter((call) => call.table === "report_shares" && call.op === "update");
+
+  it("claims the recipient's day and loads their row, never the owner's", async () => {
+    const { client, calls } = setupShared(recipientRow);
+    await processSharedReport(client, env, new Map(), "report-1", "recipient-1", { sendPush: pushAll(ok) });
+    expect(calls.find((call) => call.op === "rpc")).toMatchObject({
+      table: "claim_share_daily_check",
+      values: { p_report_id: "report-1", p_user_id: "recipient-1" },
+    });
+    expect(calls.some((call) => call.table === "claim_daily_check" || call.table === "reports_due_daily")).toBe(false);
+    expect(calls.find((call) => call.table === "report_shares_due_daily")?.filters).toEqual([
+      ["id", "report-1"],
+      ["user_id", "recipient-1"],
+    ]);
+  });
+
+  it("pushes to the recipient's devices and finishes their day, with counts on the report", async () => {
+    const { client, calls } = setupShared(recipientRow);
+    const sendPush = pushAll(ok);
+    const outcome = await processSharedReport(client, env, new Map(), "report-1", "recipient-1", { sendPush });
+    expect(outcome.kind).toBe("sent");
+    expect(sendPush).toHaveBeenCalled();
+    expect(calls.find((call) => call.table === "push_subscriptions")?.filters).toContainEqual(["user_id", "recipient-1"]);
+
+    const [done] = shareUpdates(calls);
+    expect(done.filters).toEqual([
+      ["report_id", "report-1"],
+      ["user_id", "recipient-1"],
+      ["daily_claimed_at", CLAIM],
+    ]);
+    expect(done.values).toMatchObject({
+      daily_completed_at: expect.any(String),
+      last_sent_fingerprint: expect.stringMatching(/^v1:/),
+      last_check_error: null,
+    });
+    expect(done.values).not.toHaveProperty("num_events");
+
+    const reportWrites = reportUpdates(calls);
+    expect(reportWrites).toHaveLength(1);
+    expect(reportWrites[0].filters).toEqual([["id", "report-1"]]);
+    expect(Object.keys(reportWrites[0].values as object).sort()).toEqual(
+      ["currency_code", "currency_symbol", "last_checked_at", "num_events", "num_venues"].sort(),
+    );
+    expect(calls.find((call) => call.table === "message_log")?.values).toMatchObject({ user_id: "recipient-1" });
+    expectNoFigures(calls);
+  });
+
+  it("skips the send when the figures haven't changed since the recipient's last one", async () => {
+    const fingerprint = await dailyFingerprint(FINGERPRINT_KEY, "report-1", {
+      totalSoldCount: PARSED.totalSoldCount,
+      totalGrossProfit: PARSED.totalGrossProfit,
+    });
+    const { client } = setupShared({ ...recipientRow, last_sent_fingerprint: fingerprint });
+    const sendPush = pushAll(ok);
+    const outcome = await processSharedReport(client, env, new Map(), "report-1", "recipient-1", { sendPush });
+    expect(outcome.kind).toBe("unchanged");
+    expect(sendPush).not.toHaveBeenCalled();
+  });
+
+  it("stops every send for the report when Red61 rejects the password", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Red61 rejected the username or password.", 401));
+    const { client, calls } = setupShared(recipientRow);
+    const outcome = await processSharedReport(client, env, new Map(), "report-1", "recipient-1");
+    expect(outcome.kind).toBe("permanent_error");
+    expect(reportUpdates(calls)[0].values).toEqual({ credentials_invalid_at: expect.any(String) });
+    expect(shareUpdates(calls)[0].values).toMatchObject({ last_check_error: expect.any(String), daily_completed_at: expect.any(String) });
+  });
+
+  it("backs off on the recipient's row when Red61 can't be reached", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Red61 returned 503", 503));
+    const { client, calls } = setupShared(recipientRow);
+    const outcome = await processSharedReport(client, env, new Map(), "report-1", "recipient-1");
+    expect(outcome.kind).toBe("deferred");
+    expect(calls.find((call) => call.table === "defer_share_daily_check")?.values).toMatchObject({
+      p_report_id: "report-1",
+      p_user_id: "recipient-1",
+      p_claim: CLAIM,
+    });
+  });
+
+  it("releases the recipient's claim when they're no longer due", async () => {
+    const { client, calls } = setupShared(null);
+    const outcome = await processSharedReport(client, env, new Map(), "report-1", "recipient-1");
+    expect(outcome.kind).toBe("skipped");
+    expect(shareUpdates(calls)[0].values).toEqual({ daily_claimed_at: null });
+    expect(reportUpdates(calls)).toHaveLength(0);
+  });
+});
+
+describe("dailyGroupFromMessage", () => {
+  it("reads older single-target messages", () => {
+    expect(dailyGroupFromMessage({ reportId: "r" })).toEqual({ reportId: "r", owner: true, recipientIds: [] });
+    expect(dailyGroupFromMessage({ reportId: "r", recipientId: "u" })).toEqual({ reportId: "r", owner: false, recipientIds: ["u"] });
+  });
+
+  it("reads grouped messages", () => {
+    expect(dailyGroupFromMessage({ reportId: "r", owner: true, recipientIds: ["a", "b", "a"] })).toEqual({
+      reportId: "r",
+      owner: true,
+      recipientIds: ["a", "b"],
+    });
+    expect(dailyGroupFromMessage({ reportId: "r", owner: false, recipientIds: ["a"] }).owner).toBe(false);
+  });
+});
+
+describe("processReportGroup: everyone due for one report", () => {
+  const ownerRow = { ...baseReport, push_enabled: true, has_push_device: true };
+  const recipientRow = (id: string) => ({ ...baseReport, user_id: id, push_enabled: true, has_push_device: true });
+
+  function setupGroup() {
+    return createSupabaseStub((call: RecordedCall) => {
+      if (call.op === "rpc" && (call.table === "claim_daily_check" || call.table === "claim_share_daily_check")) {
+        return { data: CLAIM, error: null };
+      }
+      if (call.op === "rpc" && (call.table === "defer_daily_check" || call.table === "defer_share_daily_check")) {
+        return { data: "deferred", error: null };
+      }
+      if (call.op === "rpc" && call.table === "prune_push_subscriptions") return { data: 0, error: null };
+      if (call.table === "reports_due_daily") return { data: ownerRow, error: null };
+      if (call.table === "report_shares_due_daily") {
+        const userId = call.filters.find(([column]) => column === "user_id")?.[1] as string;
+        return { data: recipientRow(userId), error: null };
+      }
+      if (call.table === "push_subscriptions" && call.op === "select") return { data: devices, error: null };
+      return undefined;
+    });
+  }
+
+  it("fetches from Red61 once for the owner and two recipients", async () => {
+    const { client } = setupGroup();
+    const results = await processReportGroup(
+      client,
+      env,
+      new Map(),
+      { reportId: "report-1", owner: true, recipientIds: ["recipient-1", "recipient-2"] },
+      { sendPush: pushAll(ok) },
+    );
+    expect(results.map((result) => [result.target.recipientId ?? "owner", result.outcome.kind])).toEqual([
+      ["owner", "sent"],
+      ["recipient-1", "sent"],
+      ["recipient-2", "sent"],
+    ]);
+    expect(fetchRed61Report).toHaveBeenCalledTimes(1);
+    expect(decryptSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives everyone the same Red61 error from one fetch", async () => {
+    fetchRed61Report.mockRejectedValue(new Red61FetchError("Red61 returned 503", 503));
+    const { client, calls } = setupGroup();
+    const results = await processReportGroup(client, env, new Map(), {
+      reportId: "report-1",
+      owner: true,
+      recipientIds: ["recipient-1"],
+    });
+    expect(results.map((result) => result.outcome.kind)).toEqual(["deferred", "deferred"]);
+    expect(fetchRed61Report).toHaveBeenCalledTimes(1);
+    expect(calls.filter((call) => call.table === "defer_daily_check")).toHaveLength(1);
+    expect(calls.filter((call) => call.table === "defer_share_daily_check")).toHaveLength(1);
+  });
+
+  it("doesn't fetch for someone who isn't due after all", async () => {
+    const { client } = createSupabaseStub((call: RecordedCall) => {
+      if (call.op === "rpc" && call.table === "claim_share_daily_check") return { data: null, error: null };
+      return undefined;
+    });
+    const results = await processReportGroup(client, env, new Map(), {
+      reportId: "report-1",
+      owner: false,
+      recipientIds: ["recipient-1"],
+    });
+    expect(results[0].outcome.kind).toBe("skipped");
+    expect(fetchRed61Report).not.toHaveBeenCalled();
   });
 });

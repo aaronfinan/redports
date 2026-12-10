@@ -4,6 +4,7 @@ import {
   parseDeliveryForm,
   reportAddedChannelsSent,
   saveDeliverySettings,
+  saveShareDeliverySettings,
   type DeliverySettings,
 } from "./delivery";
 import { createSupabaseStub, type StubCall, type StubResult } from "./testing/supabase-stub";
@@ -309,5 +310,191 @@ describe("channelReadyForReport", () => {
     const t = setup({ saved: { push_enabled: false }, pushDeviceCount: 1 });
     expect(await channelReadyForReport(t.context(), "push")).toEqual({ ok: true, queued: false });
     expect(t.queue.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveShareDeliverySettings", () => {
+  const settings = (overrides: Partial<DeliverySettings> = {}): DeliverySettings => ({
+    pushEnabled: true,
+    telegramEnabled: false,
+    dailyUpdates: true,
+    schedule: { time: "23:45", timeZone: "UTC" },
+    mode: "on_change",
+    ...overrides,
+  });
+
+  function setupShare(options: { share?: Record<string, unknown> | null; savedRows?: unknown[] } = {}) {
+    const share =
+      options.share === null
+        ? null
+        : {
+            id: REPORT_ID,
+            is_active: true,
+            push_enabled: false,
+            telegram_enabled: false,
+            daily_updates: false,
+            daily_update_time: "06:00:00",
+            daily_update_timezone: "UTC",
+            ...options.share,
+          };
+    const user = createSupabaseStub((call: StubCall): StubResult | undefined => {
+      if (call.table === "report_shares" && call.op === "update") {
+        return { data: options.savedRows ?? [{ report_id: REPORT_ID }], error: null };
+      }
+      if (call.table === "profiles") return { data: { telegram_linked_at: null }, error: null };
+      if (call.table === "push_subscriptions") return { data: null, error: null, count: 1 };
+      return undefined;
+    });
+    const admin = createSupabaseStub((call: StubCall): StubResult | undefined => {
+      if (call.op === "rpc") return { data: share ? [share] : [], error: null };
+      return undefined;
+    });
+    return {
+      user,
+      admin,
+      context: { userClient: user.client, admin: admin.client, queue: undefined, userId: USER_ID, reportId: REPORT_ID },
+    };
+  }
+
+  it("saves the recipient's own settings on their share, with their client", async () => {
+    const { user, admin, context } = setupShare();
+    const result = await saveShareDeliverySettings(
+      { ...context, now: new Date("2026-12-10T08:00:00Z") },
+      settings(),
+    );
+    expect(result).toMatchObject({ ok: true, pushEnabled: true, dailyUpdates: true, reportAddedQueued: [], skippedToday: false });
+    expect(admin.calls[0]).toMatchObject({
+      op: "rpc",
+      table: "list_shared_reports",
+      values: { p_user_id: USER_ID, p_report_id: REPORT_ID },
+    });
+    const save = user.calls.find((call) => call.table === "report_shares" && call.op === "update");
+    expect(save?.filters).toEqual([
+      ["report_id", REPORT_ID],
+      ["user_id", USER_ID],
+    ]);
+    expect(save?.values).toEqual({
+      push_enabled: true,
+      telegram_enabled: false,
+      daily_updates: true,
+      daily_update_time: "23:45",
+      daily_update_timezone: "UTC",
+      daily_update_mode: "on_change",
+    });
+    expect(user.calls.some((call) => call.table === "reports")).toBe(false);
+  });
+
+  it("marks today done when daily updates go on after today's time", async () => {
+    const { admin, context } = setupShare();
+    const result = await saveShareDeliverySettings(
+      { ...context, now: new Date("2026-12-10T08:00:00Z") },
+      settings({ schedule: { time: "07:00", timeZone: "UTC" } }),
+    );
+    expect(result).toMatchObject({ ok: true, skippedToday: true });
+    const done = admin.calls.find((call) => call.table === "report_shares" && call.op === "update");
+    expect(done?.values).toMatchObject({ daily_completed_at: "2026-12-10T08:00:00.000Z" });
+  });
+
+  it("refuses a report that isn't shared with them, or is paused", async () => {
+    expect(await saveShareDeliverySettings(setupShare({ share: null }).context, settings())).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await saveShareDeliverySettings(setupShare({ share: { is_active: false } }).context, settings())).toEqual({
+      ok: false,
+      status: 400,
+      error: "Paused by the owner. Updates can be changed once it's activated.",
+    });
+  });
+
+  it("fails when no row was saved", async () => {
+    const { context } = setupShare({ savedRows: [] });
+    expect(await saveShareDeliverySettings(context, settings())).toMatchObject({ ok: false, status: 400 });
+  });
+});
+
+describe("connected messages for a shared report", () => {
+  const share = {
+    id: REPORT_ID,
+    is_active: true,
+    push_enabled: false,
+    telegram_enabled: true,
+    daily_updates: false,
+    daily_update_time: "06:00:00",
+    daily_update_timezone: "UTC",
+  };
+
+  function sharedSetup(options: { share?: Record<string, unknown>; logRows?: unknown[] } = {}) {
+    const user = createSupabaseStub((call: StubCall): StubResult | undefined => {
+      if (call.table === "reports") return { data: null, error: null };
+      if (call.table === "report_shares" && call.op === "update") return { data: [{ report_id: REPORT_ID }], error: null };
+      if (call.table === "profiles") return { data: { telegram_linked_at: "2026-12-01T00:00:00Z" }, error: null };
+      if (call.table === "push_subscriptions") return { data: null, error: null, count: 1 };
+      return undefined;
+    });
+    const admin = createSupabaseStub((call: StubCall): StubResult | undefined => {
+      if (call.op === "rpc" && call.table === "list_shared_reports") return { data: [{ ...share, ...options.share }], error: null };
+      if (call.op === "rpc" && call.table === "claim_share_report_added") return { data: true, error: null };
+      if (call.table === "message_log") return { data: options.logRows ?? [], error: null };
+      return undefined;
+    });
+    const queue = { send: vi.fn(async () => undefined) };
+    const context = { userClient: user.client, admin: admin.client, queue, userId: USER_ID, reportId: REPORT_ID };
+    return { user, admin, queue, context };
+  }
+
+  it("queues the recipient's message when they switch a channel on, with their own claim and log", async () => {
+    const t = sharedSetup({ share: { telegram_enabled: false } });
+    const result = await saveShareDeliverySettings(
+      { ...t.context, now: new Date("2026-12-10T05:00:00Z") },
+      { pushEnabled: false, telegramEnabled: true, dailyUpdates: false, schedule: null, mode: null },
+    );
+    expect(result).toMatchObject({ ok: true, reportAddedQueued: ["telegram"] });
+    expect(t.admin.calls.find((call) => call.table === "message_log")?.filters).toContainEqual(["user_id", USER_ID]);
+    expect(t.admin.calls.find((call) => call.table === "claim_share_report_added")?.values).toEqual({
+      p_report_id: REPORT_ID,
+      p_user_id: USER_ID,
+      p_channel: "telegram",
+      p_min_interval_seconds: 60,
+    });
+    expect(t.admin.calls.some((call) => call.table === "claim_report_added")).toBe(false);
+    expect(t.queue.send).toHaveBeenCalledWith({
+      kind: "report_added",
+      userId: USER_ID,
+      reportId: REPORT_ID,
+      channels: ["telegram"],
+    });
+  });
+
+  it("doesn't send it twice to the same recipient", async () => {
+    const t = sharedSetup({
+      share: { telegram_enabled: false },
+      logRows: [{ channel: "telegram", summary: "report_added", metadata: { channels: { telegram: { ok: true } } } }],
+    });
+    const result = await saveShareDeliverySettings(t.context, {
+      pushEnabled: false,
+      telegramEnabled: true,
+      dailyUpdates: false,
+      schedule: null,
+      mode: null,
+    });
+    expect(result).toMatchObject({ ok: true, reportAddedQueued: [] });
+    expect(t.queue.send).not.toHaveBeenCalled();
+  });
+
+  it("channel-ready falls back to the recipient's share", async () => {
+    const t = sharedSetup();
+    expect(await channelReadyForReport(t.context, "telegram")).toEqual({ ok: true, queued: true });
+    expect(t.admin.calls[0]).toMatchObject({ table: "list_shared_reports", values: { p_user_id: USER_ID, p_report_id: REPORT_ID } });
+    expect(t.queue.send).toHaveBeenCalled();
+  });
+
+  it("channel-ready still says not found when the report isn't shared either", async () => {
+    const t = sharedSetup();
+    const admin = createSupabaseStub(() => ({ data: [], error: null }));
+    expect(await channelReadyForReport({ ...t.context, admin: admin.client }, "telegram")).toMatchObject({
+      ok: false,
+      status: 404,
+    });
   });
 });

@@ -63,17 +63,27 @@ export function findMissedDailySends(rows: DueRow[], now: Date = new Date()): st
  * any. Also sweeps push subscriptions whose sign-in session has ended.
  */
 export async function runDailyHealthCheck(supabase: SupabaseClient, now: Date = new Date()): Promise<void> {
-  const { data, error } = await supabase
-    .from("reports_due_daily")
-    .select("id, created_at, daily_completed_at, daily_update_time, daily_update_timezone");
+  const COLUMNS = "id, created_at, daily_completed_at, daily_update_time, daily_update_timezone";
+  const [owners, recipients] = await Promise.all([
+    supabase.from("reports_due_daily").select(COLUMNS),
+    supabase.from("report_shares_due_daily").select(`${COLUMNS}, user_id`),
+  ]);
+  const error = owners.error ?? recipients.error;
+  // A recipient who has never had a send may have only just turned daily
+  // updates on (created_at is when the report was shared), so only their
+  // later days count.
+  const recipientRows = ((recipients.data ?? []) as Array<DueRow & { user_id: string }>)
+    .filter((row) => row.daily_completed_at !== null)
+    .map((row) => ({ ...row, id: `${row.id}/${row.user_id}` }));
+  const data = [...((owners.data ?? []) as DueRow[]), ...recipientRows];
   if (error) {
     console.error(JSON.stringify({ alert: "daily_send_check_failed", code: error.code ?? "unknown" }));
   } else {
-    const missed = findMissedDailySends((data ?? []) as DueRow[], now);
+    const missed = findMissedDailySends(data, now);
     if (missed.length > 0) {
       console.error(JSON.stringify({ alert: "daily_send_missed", count: missed.length, reportIds: missed.slice(0, 50) }));
     } else {
-      console.log(JSON.stringify({ event: "daily_send_check", due: data?.length ?? 0, missed: 0 }));
+      console.log(JSON.stringify({ event: "daily_send_check", due: data.length, missed: 0 }));
     }
   }
 

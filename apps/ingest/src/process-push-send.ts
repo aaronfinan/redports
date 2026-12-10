@@ -73,7 +73,7 @@ export async function processPushSend(
     return result.status === "retryable" ? "retry" : "ack";
   }
 
-  // report_added
+  // report_added: to the owner, or to someone the report is shared with.
   const label = `Report ${body.reportId} added`;
   const { data: reportData, error: reportError } = await supabase
     .from("reports")
@@ -81,12 +81,23 @@ export async function processPushSend(
       "id, user_id, name, shareable_link, red61_username, red61_password_encrypted, is_active, credentials_invalid_at, push_enabled, telegram_enabled, daily_update_timezone",
     )
     .eq("id", body.reportId)
-    .eq("user_id", body.userId)
     .maybeSingle();
   if (reportError) return "retry";
-  const report = reportData as ReportRow | null;
+  let report = reportData as ReportRow | null;
+  if (report && report.user_id !== body.userId) {
+    // Not the owner: their own channels and time zone, from their share.
+    const { data: shareData, error: shareError } = await supabase
+      .from("report_shares")
+      .select("push_enabled, telegram_enabled, daily_update_timezone")
+      .eq("report_id", body.reportId)
+      .eq("user_id", body.userId)
+      .maybeSingle();
+    if (shareError) return "retry";
+    const share = shareData as Pick<ReportRow, "push_enabled" | "telegram_enabled" | "daily_update_timezone"> | null;
+    report = share ? { ...report, ...share, user_id: body.userId } : null;
+  }
   if (!report || report.is_active === false || report.credentials_invalid_at) {
-    console.log(`${label}: skipped (gone, paused or password rejected).`);
+    console.log(`${label}: skipped (gone, unshared, paused or password rejected).`);
     return "ack";
   }
 

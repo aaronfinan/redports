@@ -344,16 +344,14 @@
 {/if}
 
 {#snippet delivery()}
-	{#if ownReport}
 	<DeliveryCard
-		report={ownReport}
+		{report}
 		setup={data.setup}
 		telegramLinked={Boolean(page.data.telegramLinkedAt)}
 		telegramUsername={(page.data.telegramUsername as string | null) ?? null}
 		pushDeviceCount={data.pushDeviceCount}
 		error={form && 'deliveryError' in form ? (form.deliveryError ?? '') : ''}
 	/>
-	{/if}
 {/snippet}
 
 {#if data.setup && !sharedBy}
@@ -448,7 +446,7 @@
 	</section>
 {/if}
 
-{#if !data.setup && !sharedBy}
+{#if !data.setup}
 	{@render delivery()}
 {/if}
 

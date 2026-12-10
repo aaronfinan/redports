@@ -71,7 +71,7 @@
 			<div>
 				<dt>Shared reports</dt>
 				<dd>
-					Who each report is shared with, and since when. An invitation to someone without an account keeps their email address for 30 days, or until they sign up. Whether they open the report isn't recorded.
+					Who each report is shared with, since when, and each person's own daily update settings and send times, as listed above for reports. An invitation to someone without an account keeps their email address for 30 days, or until they sign up. Whether they open the report isn't recorded.
 				</dd>
 			</div>
 			<div>

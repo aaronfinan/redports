@@ -108,3 +108,42 @@ describe("loadUserReports", () => {
     );
   });
 });
+
+describe("loadUserReports: shared reports", () => {
+  const ownRow = { id: "own-1", name: "Mine", is_active: true, daily_updates: true };
+  const sharedRow = { id: "shared-1", name: "Theirs", is_active: true, daily_updates: true };
+
+  it("adds reports shared with the user that they turned Telegram on for, with their own daily update", async () => {
+    const db = createSupabaseStub((call: StubCall): StubResult | undefined => {
+      if (call.table === "report_shares") return { data: [{ report_id: "shared-1", daily_updates: false }], error: null };
+      if (call.table === "reports" && call.filters.some(([column]) => column === "user_id")) return { data: [ownRow], error: null };
+      if (call.table === "reports") return { data: [sharedRow], error: null };
+      return undefined;
+    });
+    const reports = await loadUserReports(db.client, "user-1");
+    expect(reports.map((report) => [report.id, report.shared ?? false, report.daily_updates])).toEqual([
+      ["own-1", false, true],
+      ["shared-1", true, false],
+    ]);
+    expect(db.calls.find((call) => call.table === "report_shares")?.filters).toEqual([
+      ["user_id", "user-1"],
+      ["telegram_enabled", true],
+    ]);
+    const sharedSelect = db.calls.filter((call) => call.table === "reports")[1];
+    expect(sharedSelect?.filters).toEqual([
+      ["id:in", ["shared-1"]],
+      ["is_active", true],
+    ]);
+  });
+
+  it("leaves out shared reports when none have Telegram on", async () => {
+    const db = createSupabaseStub((call: StubCall): StubResult | undefined => {
+      if (call.table === "report_shares") return { data: [], error: null };
+      if (call.table === "reports") return { data: [ownRow], error: null };
+      return undefined;
+    });
+    const reports = await loadUserReports(db.client, "user-1");
+    expect(reports.map((report) => report.id)).toEqual(["own-1"]);
+    expect(db.calls.filter((call) => call.table === "reports")).toHaveLength(1);
+  });
+});

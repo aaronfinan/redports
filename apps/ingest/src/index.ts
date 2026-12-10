@@ -4,10 +4,12 @@ import type { BroadcastDeliveryMessage, Env, PushSendMessage, ReportCheckMessage
 import { handleDeadLetterBatch, runDailyHealthCheck } from "./monitoring";
 import { handleBroadcastQueue } from "./process-broadcast";
 import { processPushSend } from "./process-push-send";
-import { loadCurrencyOverrides, processReport } from "./process-report";
+import { dailyGroupFromMessage, loadCurrencyOverrides, processReportGroup, targetLabel } from "./process-report";
 
 interface DueReportRow {
   id: string;
+  /** Recipients' rows (report_shares_due_daily) only. */
+  user_id?: string;
   daily_update_time: string;
   daily_update_timezone: string;
   last_daily_check_at: string | null;
@@ -47,17 +49,26 @@ export default {
       return;
     }
 
-    const { data: reports, error } = await supabase
-      .from("reports_due_daily")
-      .select("id, daily_update_time, daily_update_timezone, last_daily_check_at, daily_next_attempt_at");
-    if (error) {
-      console.error(`Failed to load reports_due_daily (${error.code ?? "unknown"}).`);
-      return;
+    const DUE_COLUMNS = "id, daily_update_time, daily_update_timezone, last_daily_check_at, daily_next_attempt_at";
+    const [owners, recipients] = await Promise.all([
+      supabase.from("reports_due_daily").select(DUE_COLUMNS),
+      supabase.from("report_shares_due_daily").select(`${DUE_COLUMNS}, user_id`),
+    ]);
+    if (owners.error) {
+      console.error(`Failed to load reports_due_daily (${owners.error.code ?? "unknown"}).`);
     }
+    if (recipients.error) {
+      // Owners' sends go ahead either way.
+      console.error(`Failed to load report_shares_due_daily (${recipients.error.code ?? "unknown"}).`);
+    }
+    if (owners.error && recipients.error) return;
 
     const now = new Date();
-    const due = (reports ?? []).filter((row) => {
-      const report = row as DueReportRow;
+    const rows = [
+      ...((owners.data ?? []) as DueReportRow[]),
+      ...((recipients.data ?? []) as DueReportRow[]).filter((row) => typeof row.user_id === "string"),
+    ];
+    const due = rows.filter((report) => {
       return isDailyUpdateDue({
         dailyUpdateTime: report.daily_update_time,
         dailyUpdateTimeZone: report.daily_update_timezone,
@@ -67,11 +78,17 @@ export default {
       });
     });
 
-    const messages: MessageSendRequest<ReportCheckMessage>[] = due.map((row) => ({
-      body: { reportId: (row as DueReportRow).id },
-    }));
+    // One message per report, so everyone due for it shares one Red61 fetch.
+    const groups = new Map<string, { reportId: string; owner: boolean; recipientIds: string[] }>();
+    for (const row of due) {
+      const group = groups.get(row.id) ?? { reportId: row.id, owner: false, recipientIds: [] };
+      if (row.user_id) group.recipientIds.push(row.user_id);
+      else group.owner = true;
+      groups.set(row.id, group);
+    }
+    const messages: MessageSendRequest<ReportCheckMessage>[] = [...groups.values()].map((body) => ({ body }));
 
-    console.log(`Enqueuing ${messages.length} report check(s) due this interval.`);
+    console.log(`Enqueuing ${messages.length} report check(s) due this interval (${due.length} daily update(s)).`);
 
     for (const batch of chunk(messages, QUEUE_SEND_BATCH_SIZE)) {
       ctx.waitUntil(env.REPORT_QUEUE.sendBatch(batch));
@@ -111,40 +128,42 @@ export default {
     }
 
     for (const message of (batch as MessageBatch<ReportCheckMessage>).messages) {
-      const outcome = await processReport(supabase, env, currencyOverrides, message.body.reportId);
+      const group = dailyGroupFromMessage(message.body);
+      const results = await processReportGroup(supabase, env, currencyOverrides, group);
+      let retry = false;
 
-      switch (outcome.kind) {
-        case "sent":
-          console.log(`Report ${outcome.reportId}: sent daily update.`);
-          message.ack();
-          break;
-        case "partial":
-          console.warn(`Report ${outcome.reportId}: partly sent (${outcome.reason}).`);
-          message.ack();
-          break;
-        case "unchanged":
-          console.log(`Report ${outcome.reportId}: no change, skipped send.`);
-          message.ack();
-          break;
-        case "skipped":
-          console.log(`Report ${outcome.reportId}: skipped (${outcome.reason}).`);
-          message.ack();
-          break;
-        case "deferred":
-          // defer_daily_check set when it may be tried again; the cron picks it up then.
-          console.warn(`Report ${outcome.reportId}: deferred - ${outcome.reason}`);
-          message.ack();
-          break;
-        case "permanent_error":
-          console.error(`Report ${outcome.reportId}: permanent error - ${outcome.reason}`);
-          message.ack();
-          break;
-        case "retryable_error":
-          console.error(`Report ${outcome.reportId}: retryable error - ${outcome.reason}`);
-          // The claim was released; give Red61 or the push service a moment.
-          message.retry({ delaySeconds: 120 });
-          break;
+      for (const { target, outcome } of results) {
+        const label = targetLabel(target);
+        switch (outcome.kind) {
+          case "sent":
+            console.log(`${label}: sent daily update.`);
+            break;
+          case "partial":
+            console.warn(`${label}: partly sent (${outcome.reason}).`);
+            break;
+          case "unchanged":
+            console.log(`${label}: no change, skipped send.`);
+            break;
+          case "skipped":
+            console.log(`${label}: skipped (${outcome.reason}).`);
+            break;
+          case "deferred":
+            // The defer function set when it may be tried again; the cron picks it up then.
+            console.warn(`${label}: deferred - ${outcome.reason}`);
+            break;
+          case "permanent_error":
+            console.error(`${label}: permanent error - ${outcome.reason}`);
+            break;
+          case "retryable_error":
+            console.error(`${label}: retryable error - ${outcome.reason}`);
+            retry = true;
+            break;
+        }
       }
+
+      // A released claim gets another go shortly; anyone already done skips on re-claim.
+      if (retry) message.retry({ delaySeconds: 120 });
+      else message.ack();
     }
   },
 } satisfies ExportedHandler<Env, QueueBody>;

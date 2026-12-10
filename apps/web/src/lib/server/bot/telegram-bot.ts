@@ -36,6 +36,8 @@ interface ReportRow extends LiveReportSource {
   currency_symbol: string;
   is_active: boolean | null;
   credentials_invalid_at: string | null;
+  /** Shared with this user by someone else: only the owner can activate it or re-enter its password. */
+  shared?: boolean;
 }
 
 const CALLBACK = {
@@ -456,10 +458,14 @@ async function sendAccountStatus(
   ]);
 }
 
+const BOT_REPORT_COLUMNS =
+  "id, name, shareable_link, red61_username, red61_password_encrypted, daily_updates, num_events, num_venues, currency_code, currency_symbol, is_active, credentials_invalid_at";
+
 /**
- * The user's reports that have Telegram turned on. Reports with
- * `telegram_enabled = false` never appear in Telegram, on demand included:
- * that's the user's privacy choice.
+ * The user's reports that have Telegram turned on, then reports shared with
+ * them that they turned Telegram on for (their own setting on the share).
+ * Reports with Telegram off never appear in Telegram, on demand included:
+ * that's the user's privacy choice. The service-role client.
  */
 export async function loadUserReports(
   supabase: SupabaseClient,
@@ -469,17 +475,44 @@ export async function loadUserReports(
   const activeOnly = options.activeOnly ?? true;
   let query = supabase
     .from("reports")
-    .select(
-      "id, name, shareable_link, red61_username, red61_password_encrypted, daily_updates, num_events, num_venues, currency_code, currency_symbol, is_active, credentials_invalid_at",
-    )
+    .select(BOT_REPORT_COLUMNS)
     .eq("user_id", userId)
     .eq("telegram_enabled", true)
     .order("created_at", { ascending: true });
   if (activeOnly) {
     query = query.eq("is_active", true);
   }
+  const [{ data }, shared] = await Promise.all([query, loadSharedTelegramReports(supabase, userId, activeOnly)]);
+  return [...((data ?? []) as ReportRow[]), ...shared];
+}
+
+async function loadSharedTelegramReports(
+  supabase: SupabaseClient,
+  userId: string,
+  activeOnly: boolean,
+): Promise<ReportRow[]> {
+  const { data: shares, error } = await supabase
+    .from("report_shares")
+    .select("report_id, daily_updates")
+    .eq("user_id", userId)
+    .eq("telegram_enabled", true)
+    .order("created_at", { ascending: true });
+  if (error) {
+    console.error(`Shared Telegram reports load failed (${error.code ?? "unknown"}).`);
+    return [];
+  }
+  const rows = (shares ?? []) as Array<{ report_id: string; daily_updates: boolean }>;
+  const ids = rows.map((share) => share.report_id);
+  if (ids.length === 0) return [];
+  let query = supabase.from("reports").select(BOT_REPORT_COLUMNS).in("id", ids);
+  if (activeOnly) query = query.eq("is_active", true);
   const { data } = await query;
-  return data ?? [];
+  const byId = new Map(((data ?? []) as ReportRow[]).map((report) => [report.id, report]));
+  // In the order they were shared, with the recipient's own daily update.
+  return rows.flatMap((share) => {
+    const report = byId.get(share.report_id);
+    return report ? [{ ...report, daily_updates: share.daily_updates, shared: true }] : [];
+  });
 }
 
 async function sendReportsList(
@@ -493,10 +526,13 @@ async function sendReportsList(
   const reports = await loadUserReports(supabase, userId);
   if (reports.length === 0) {
     const allReports = await loadUserReports(supabase, userId, { activeOnly: false });
-    if (allReports.some((report) => report.is_active === false)) {
+    const paused = allReports.filter((report) => report.is_active === false);
+    if (paused.length > 0) {
       await client.sendMessage(
         chatId,
-        `Your Telegram reports are paused. Activate one at ${env.PUBLIC_SITE_URL}/dashboard to see it here.`,
+        paused.some((report) => !report.shared)
+          ? `Your Telegram reports are paused. Activate one at ${env.PUBLIC_SITE_URL}/dashboard to see it here.`
+          : "The reports shared with you in Telegram are paused by their owners.",
         [[{ text: "Main Menu", callback_data: CALLBACK.menu }]],
       );
       return;
@@ -597,7 +633,9 @@ async function sendReport(
   if (report.is_active === false) {
     await client.sendMessage(
       chatId,
-      `"${report.name}" is paused. Activate it from your dashboard to request live figures again.`,
+      report.shared
+        ? `"${report.name}" is paused by its owner. It can be requested again once they activate it.`
+        : `"${report.name}" is paused. Activate it from your dashboard to request live figures again.`,
       [[{ text: "Main Menu", callback_data: CALLBACK.menu }]],
     );
     return;
@@ -615,7 +653,7 @@ async function sendReport(
   ];
 
   if (report.credentials_invalid_at) {
-    await client.sendMessage(chatId, credentialsInvalidText(env, report.name), [
+    await client.sendMessage(chatId, credentialsInvalidText(env, report), [
       [{ text: "Main Menu", callback_data: CALLBACK.menu }],
     ]);
     return;
@@ -638,7 +676,7 @@ async function sendReport(
   const live = await fetchLiveReport(supabase, env.CRED_ENCRYPTION_KEY, report, { writeClient: supabase });
   if (!live.ok) {
     if (live.reason === "credentials") {
-      await client.sendMessage(chatId, credentialsInvalidText(env, report.name), [
+      await client.sendMessage(chatId, credentialsInvalidText(env, report), [
         [{ text: "Main Menu", callback_data: CALLBACK.menu }],
       ]);
       return;
@@ -727,8 +765,11 @@ async function sendReport(
   await sendWithKeyboard(client, chatId, finalMessages, QUICK_REPLY_PROMPT, keyboard);
 }
 
-function credentialsInvalidText(env: TelegramBotEnv, reportName: string): string {
-  return `Red61 rejected the password for "${reportName}". Re-enter it on the report's page to resume: ${env.PUBLIC_SITE_URL}/dashboard`;
+function credentialsInvalidText(env: TelegramBotEnv, report: Pick<ReportRow, "name" | "shared">): string {
+  if (report.shared) {
+    return `Red61 rejected the password for "${report.name}". Its owner needs to re-enter it.`;
+  }
+  return `Red61 rejected the password for "${report.name}". Re-enter it on the report's page to resume: ${env.PUBLIC_SITE_URL}/dashboard`;
 }
 
 function reportCallback(

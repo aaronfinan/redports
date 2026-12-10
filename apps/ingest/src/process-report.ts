@@ -39,6 +39,33 @@ interface DueReportRow {
 const DUE_REPORT_COLUMNS =
   "id, user_id, name, shareable_link, red61_username, red61_password_encrypted, daily_update_timezone, daily_update_mode, last_sent_fingerprint, push_enabled, telegram_enabled, telegram_chat_id, telegram_linked_at, notify_show_sold, notify_show_gross, has_push_device";
 
+/**
+ * Whose daily update this is: the report owner's (settings and day state on
+ * `reports`), or a recipient's (settings and day state on their
+ * `report_shares` row). Either way the fetch uses the report's own link and
+ * login, and what is learnt about the report itself (counts, currency, a
+ * rejected password) is written to `reports`.
+ */
+export interface DailyTarget {
+  reportId: string;
+  /** Set for a shared report's recipient. */
+  recipientId?: string;
+}
+
+/** Columns that describe the report, not this person's day. */
+const REPORT_LEVEL_KEYS = new Set([
+  "num_events",
+  "num_venues",
+  "currency_code",
+  "currency_symbol",
+  "last_checked_at",
+  "credentials_invalid_at",
+]);
+
+export function targetLabel(target: DailyTarget): string {
+  return target.recipientId ? `Report ${target.reportId} (shared with ${target.recipientId})` : `Report ${target.reportId}`;
+}
+
 export type ProcessOutcome =
   | { kind: "sent"; reportId: string }
   /** At least one channel succeeded and another failed; the day stays done. */
@@ -56,6 +83,26 @@ export type ProcessOutcome =
 export interface ProcessDeps {
   sendPush?: PushSender;
   sendTelegram?: TelegramSender;
+  /**
+   * Red61 fetches already made for these reports in this run, so the owner
+   * and everyone a report is shared with share one fetch when their sends
+   * are due together. Holds the page only while one queue message is
+   * processed; nothing is stored.
+   */
+  fetchCache?: FetchCache;
+}
+
+type Red61Fetch = { ok: true; html: string } | { ok: false; stage: "decrypt" | "fetch"; error: unknown };
+export type FetchCache = Map<string, Promise<Red61Fetch>>;
+
+function fetchOnce(cache: FetchCache | undefined, reportId: string, run: () => Promise<Red61Fetch>): Promise<Red61Fetch> {
+  if (!cache) return run();
+  let pending = cache.get(reportId);
+  if (!pending) {
+    pending = run();
+    cache.set(reportId, pending);
+  }
+  return pending;
 }
 
 type ChannelStatus = "ok" | "retryable" | "failed" | "none";
@@ -86,30 +133,121 @@ export async function processReport(
   reportId: string,
   deps: ProcessDeps = {},
 ): Promise<ProcessOutcome> {
+  return processDailySend(supabase, env, currencyOverrides, { reportId }, deps);
+}
+
+/** A recipient's daily update for a report shared with them. */
+export async function processSharedReport(
+  supabase: SupabaseClient,
+  env: Env,
+  currencyOverrides: Map<string, CurrencyInfo>,
+  reportId: string,
+  recipientId: string,
+  deps: ProcessDeps = {},
+): Promise<ProcessOutcome> {
+  return processDailySend(supabase, env, currencyOverrides, { reportId, recipientId }, deps);
+}
+
+/** Everyone due a daily update for one report in this run. */
+export interface DailyGroup {
+  reportId: string;
+  owner: boolean;
+  recipientIds: string[];
+}
+
+/** Reads a queue message, including the older one-target shapes. */
+export function dailyGroupFromMessage(body: {
+  reportId: string;
+  owner?: boolean;
+  recipientIds?: string[];
+  recipientId?: string;
+}): DailyGroup {
+  const recipientIds = [
+    ...new Set([...(Array.isArray(body.recipientIds) ? body.recipientIds : []), ...(body.recipientId ? [body.recipientId] : [])]),
+  ].filter((id): id is string => typeof id === "string" && id.length > 0);
+  const owner = typeof body.owner === "boolean" ? body.owner : recipientIds.length === 0;
+  return { reportId: body.reportId, owner, recipientIds };
+}
+
+/**
+ * Runs every daily update due for one report: the owner's first, then each
+ * recipient's, one after another so they share one Red61 fetch. Each person
+ * still claims their own day, decides for themselves whether anything is
+ * sent (channels, "only when sales change") and backs off on their own.
+ */
+export async function processReportGroup(
+  supabase: SupabaseClient,
+  env: Env,
+  currencyOverrides: Map<string, CurrencyInfo>,
+  group: DailyGroup,
+  deps: ProcessDeps = {},
+): Promise<Array<{ target: DailyTarget; outcome: ProcessOutcome }>> {
+  const shared: ProcessDeps = { ...deps, fetchCache: deps.fetchCache ?? new Map() };
+  const targets: DailyTarget[] = [
+    ...(group.owner ? [{ reportId: group.reportId }] : []),
+    ...group.recipientIds.map((recipientId) => ({ reportId: group.reportId, recipientId })),
+  ];
+  const results: Array<{ target: DailyTarget; outcome: ProcessOutcome }> = [];
+  for (const target of targets) {
+    results.push({ target, outcome: await processDailySend(supabase, env, currencyOverrides, target, shared) });
+  }
+  return results;
+}
+
+async function processDailySend(
+  supabase: SupabaseClient,
+  env: Env,
+  currencyOverrides: Map<string, CurrencyInfo>,
+  target: DailyTarget,
+  deps: ProcessDeps,
+): Promise<ProcessOutcome> {
+  const { reportId, recipientId } = target;
+  const shared = recipientId !== undefined;
+
   // 1. Claim the day before anything else, so overlapping runs never both send.
-  const { data: claimData, error: claimError } = await supabase.rpc("claim_daily_check", {
-    p_report_id: reportId,
-  });
+  const { data: claimData, error: claimError } = shared
+    ? await supabase.rpc("claim_share_daily_check", { p_report_id: reportId, p_user_id: recipientId })
+    : await supabase.rpc("claim_daily_check", { p_report_id: reportId });
   if (claimError) return { kind: "retryable_error", reportId, reason: `Claim failed (${claimError.code ?? "unknown"})` };
   const claim = typeof claimData === "string" ? claimData : null;
   if (!claim) return { kind: "skipped", reportId, reason: "Already sent today, or another run has it" };
 
+  /**
+   * Writes day state while our claim still holds the day. For a recipient,
+   * what describes the report itself goes to `reports` and the rest to
+   * their `report_shares` row.
+   */
+  const write = async (values: Record<string, unknown>) => {
+    if (!shared) {
+      await supabase.from("reports").update(values).eq("id", reportId).eq("daily_claimed_at", claim);
+      return;
+    }
+    const reportLevel: Record<string, unknown> = {};
+    const own: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(values)) {
+      if (REPORT_LEVEL_KEYS.has(key)) reportLevel[key] = value;
+      else own[key] = value;
+    }
+    if (Object.keys(reportLevel).length > 0) {
+      await supabase.from("reports").update(reportLevel).eq("id", reportId);
+    }
+    if (Object.keys(own).length > 0) {
+      await supabase
+        .from("report_shares")
+        .update(own)
+        .eq("report_id", reportId)
+        .eq("user_id", recipientId)
+        .eq("daily_claimed_at", claim);
+    }
+  };
   /** Finish the day: only touches the row while our claim still holds it. */
   const complete = async (extra: Record<string, unknown> = {}) => {
     const now = new Date().toISOString();
-    await supabase
-      .from("reports")
-      .update({ ...extra, daily_completed_at: now, last_daily_check_at: now })
-      .eq("id", reportId)
-      .eq("daily_claimed_at", claim);
+    await write({ ...extra, daily_completed_at: now, last_daily_check_at: now });
   };
   /** Give the day back so the queue's retry can claim it again. */
   const release = async (extra: Record<string, unknown> = {}) => {
-    await supabase
-      .from("reports")
-      .update({ ...extra, daily_claimed_at: null })
-      .eq("id", reportId)
-      .eq("daily_claimed_at", claim);
+    await write({ ...extra, daily_claimed_at: null });
   };
   /**
    * A failure that may clear up (Red61 or every channel down): count the
@@ -117,15 +255,22 @@ export async function processReport(
    * fourth, instead of retrying all day. See defer_daily_check.
    */
   const retryLater = async (reason: string, lastCheckError: string): Promise<ProcessOutcome> => {
-    const { data, error } = await supabase.rpc("defer_daily_check", {
-      p_report_id: reportId,
-      p_claim: claim,
-      p_error: lastCheckError,
-    });
+    const { data, error } = shared
+      ? await supabase.rpc("defer_share_daily_check", {
+          p_report_id: reportId,
+          p_user_id: recipientId,
+          p_claim: claim,
+          p_error: lastCheckError,
+        })
+      : await supabase.rpc("defer_daily_check", {
+          p_report_id: reportId,
+          p_claim: claim,
+          p_error: lastCheckError,
+        });
     if (error) {
       // Backoff unavailable (e.g. the migration isn't applied yet): fall
       // back to the queue's own retries.
-      console.error(`Report ${reportId}: defer_daily_check failed (${error.code ?? "unknown"}).`);
+      console.error(`${targetLabel(target)}: daily back-off failed (${error.code ?? "unknown"}).`);
       await release({ last_check_error: lastCheckError });
       return { kind: "retryable_error", reportId, reason };
     }
@@ -145,7 +290,9 @@ export async function processReport(
       env,
       currencyOverrides,
       reportId,
+      target,
       deps,
+      write,
       complete,
       release,
       retryLater,
@@ -154,7 +301,7 @@ export async function processReport(
     });
   } catch (err) {
     const name = err instanceof Error ? err.name : "unknown";
-    console.error(`Report ${reportId}: daily update threw (${name}).`);
+    console.error(`${targetLabel(target)}: daily update threw (${name}).`);
     try {
       if (progress.sendsStarted) {
         await complete({ last_check_error: "Couldn't deliver the daily update." });
@@ -174,7 +321,9 @@ interface ClaimedDayContext {
   env: Env;
   currencyOverrides: Map<string, CurrencyInfo>;
   reportId: string;
+  target: DailyTarget;
   deps: ProcessDeps;
+  write: (values: Record<string, unknown>) => Promise<void>;
   complete: (extra?: Record<string, unknown>) => Promise<void>;
   release: (extra?: Record<string, unknown>) => Promise<void>;
   retryLater: (reason: string, lastCheckError: string) => Promise<ProcessOutcome>;
@@ -184,14 +333,18 @@ interface ClaimedDayContext {
 
 /** Steps 2-8 of processReport, run while holding the day's claim. */
 async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcome> {
-  const { supabase, env, currencyOverrides, reportId, deps, complete, release, retryLater } = context;
+  const { supabase, env, currencyOverrides, reportId, target, deps, complete, release, retryLater } = context;
 
-  // 2. Load what the send needs.
-  const { data, error: loadError } = await supabase
-    .from("reports_due_daily")
-    .select(DUE_REPORT_COLUMNS)
-    .eq("id", reportId)
-    .maybeSingle();
+  // 2. Load what the send needs: the report's link and login, with this
+  // person's settings and channels.
+  const query = target.recipientId
+    ? supabase
+        .from("report_shares_due_daily")
+        .select(DUE_REPORT_COLUMNS)
+        .eq("id", reportId)
+        .eq("user_id", target.recipientId)
+    : supabase.from("reports_due_daily").select(DUE_REPORT_COLUMNS).eq("id", reportId);
+  const { data, error: loadError } = await query.maybeSingle();
   if (loadError) {
     await release();
     return { kind: "retryable_error", reportId, reason: `Load failed (${loadError.code ?? "unknown"})` };
@@ -215,22 +368,35 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
     };
   }
 
-  // 4. Decrypt, fetch and parse.
-  let password: string;
-  try {
-    password = await decryptReportPassword(supabase, env, report);
-  } catch (err) {
+  // 4. Decrypt, fetch and parse: once per report per run (fetchCache).
+  const fetched = await fetchOnce(deps.fetchCache, reportId, async (): Promise<Red61Fetch> => {
+    let password: string;
+    try {
+      password = await decryptReportPassword(supabase, env, report);
+    } catch (error) {
+      return { ok: false, stage: "decrypt", error };
+    }
+    try {
+      return { ok: true, html: await fetchRed61Report(report.shareable_link, report.red61_username, password) };
+    } catch (error) {
+      return { ok: false, stage: "fetch", error };
+    }
+  });
+
+  if (!fetched.ok && fetched.stage === "decrypt") {
     // A wrong key or a damaged/moved ciphertext: retrying today can't fix it.
-    console.error(`Report ${reportId}: stored password couldn't be decrypted (${err instanceof Error ? err.name : "unknown"}).`);
+    const err = fetched.error;
+    console.error(`${targetLabel(target)}: stored password couldn't be decrypted (${err instanceof Error ? err.name : "unknown"}).`);
     const message = "Couldn't read the stored Red61 password.";
     await complete({ last_check_error: message });
     return { kind: "permanent_error", reportId, reason: message };
   }
 
   let html: string;
-  try {
-    html = await fetchRed61Report(report.shareable_link, report.red61_username, password);
-  } catch (err) {
+  if (fetched.ok) {
+    html = fetched.html;
+  } else {
+    const err = fetched.error;
     const message = err instanceof Error ? err.message : "Unknown fetch error";
     if (err instanceof Red61FetchError && (err.status === 401 || err.status === 403)) {
       // Stop every fetch (dashboard, bot, daily) until the password is re-entered,
@@ -291,7 +457,7 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
   };
 
   // 5. Send to each enabled channel.
-  const label = `Report ${report.id}`;
+  const label = targetLabel(target);
   context.progress.sendsStarted = true;
   const pushPromise: Promise<PushFanOutResult | null> = wantPush
     ? (async (): Promise<PushFanOutResult> => {
@@ -393,7 +559,7 @@ async function sendClaimedDay(context: ClaimedDayContext): Promise<ProcessOutcom
 
   if (attempted.every((status) => status === "retryable")) {
     // Keep the counts from this fetch; the claim and error go via retryLater.
-    await supabase.from("reports").update(metadataUpdate).eq("id", reportId).eq("daily_claimed_at", context.claim);
+    await context.write(metadataUpdate);
     return retryLater(failures.join(", "), "Couldn't deliver the daily update; retrying.");
   }
 

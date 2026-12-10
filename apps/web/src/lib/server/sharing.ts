@@ -217,6 +217,12 @@ export interface SharedReport {
   daily_update_timezone: string;
   owner_email: string;
   shared_at: string;
+  /** The recipient's own daily update. */
+  push_enabled: boolean;
+  telegram_enabled: boolean;
+  daily_updates: boolean;
+  daily_update_time: string;
+  daily_update_mode: "every_day" | "on_change";
 }
 
 export async function listSharedReports(admin: SupabaseClient, userId: string): Promise<SharedReport[]> {

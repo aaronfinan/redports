@@ -1,7 +1,17 @@
 import type { PushSendMessage } from "@redports/core";
 
+/**
+ * One report's daily sends due in this run: the owner's and/or those of
+ * people it's shared with. They share one Red61 fetch.
+ */
 export interface ReportCheckMessage {
   reportId: string;
+  /** Whether the owner's own daily update is due. Missing on older messages: see dailyGroupFromMessage. */
+  owner?: boolean;
+  /** Recipients whose daily update for this report is due. */
+  recipientIds?: string[];
+  /** Older single-recipient messages. */
+  recipientId?: string;
 }
 
 export interface BroadcastDeliveryMessage {

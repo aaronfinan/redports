@@ -64,6 +64,7 @@ function stub(overrides: Partial<Record<string, TableResult>> = {}) {
     if (call.table === "push_subscriptions" && call.op === "select") return overrides.devices ?? { data: [device], error: null };
     if (call.table === "reports" && call.op === "select") return overrides.report ?? { data: report, error: null };
     if (call.table === "profiles") return { data: profile, error: null };
+    if (call.table === "report_shares") return overrides.report_shares ?? { data: null, error: null };
     return undefined;
   });
 }
@@ -116,17 +117,46 @@ describe("processPushSend: report added", () => {
     expect(JSON.stringify(log?.values)).not.toMatch(/340/);
   });
 
-  it("checks the report belongs to the user", async () => {
-    const { client, calls } = stub({ report: { data: null, error: null } });
-    const outcome = await processPushSend(client, env, new Map(), {
-      kind: "report_added",
-      userId: "someone-else",
-      reportId: "report-1",
-      channels: ["push"],
-    });
+  it("sends nothing to someone the report isn't shared with", async () => {
+    const { client, calls } = stub({ report_shares: { data: null, error: null } });
+    const sendPush = vi.fn(ok);
+    const outcome = await processPushSend(
+      client,
+      env,
+      new Map(),
+      { kind: "report_added", userId: "someone-else", reportId: "report-1", channels: ["push"] },
+      { sendPush },
+    );
     expect(outcome).toBe("ack");
-    expect(calls.find((call) => call.table === "reports")?.filters).toContainEqual(["user_id", "someone-else"]);
+    expect(calls.find((call) => call.table === "report_shares")?.filters).toEqual([
+      ["report_id", "report-1"],
+      ["user_id", "someone-else"],
+    ]);
     expect(fetchRed61Report).not.toHaveBeenCalled();
+    expect(sendPush).not.toHaveBeenCalled();
+  });
+
+  it("sends a recipient's message to them, with their own channels", async () => {
+    const { client, calls } = stub({
+      report_shares: { data: { push_enabled: true, telegram_enabled: false, daily_update_timezone: "UTC" }, error: null },
+    });
+    const sendPush = vi.fn(ok);
+    const outcome = await processPushSend(
+      client,
+      env,
+      new Map(),
+      { kind: "report_added", userId: "recipient-1", reportId: "report-1", channels: ["push"] },
+      { sendPush },
+    );
+    expect(outcome).toBe("ack");
+    expect(sendPush).toHaveBeenCalled();
+    expect(calls.find((call) => call.table === "profiles")?.filters).toEqual([["id", "recipient-1"]]);
+    expect(calls.find((call) => call.table === "push_subscriptions")?.filters).toContainEqual(["user_id", "recipient-1"]);
+    expect(calls.find((call) => call.table === "message_log")?.values).toMatchObject({
+      user_id: "recipient-1",
+      report_id: "report-1",
+      summary: "report_added",
+    });
   });
 
   it("retries a transient Red61 failure and stops on a rejected password", async () => {

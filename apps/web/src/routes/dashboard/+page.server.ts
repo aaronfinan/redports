@@ -20,24 +20,24 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
     claimPendingShares(admin, locals.user!.id).then(() => listSharedReports(admin, locals.user!.id)),
   ]);
 
-  // Same shape as the user's own rows, so the list renders both. Shared
-  // reports have no daily update for the recipient (yet).
+  // Same shape as the user's own rows, so the list renders both, with the
+  // recipient's own daily update settings.
   const sharedReports = shared.map((report) => ({
     id: report.id,
     name: report.name,
     num_events: report.num_events,
     num_venues: report.num_venues,
     is_active: report.is_active,
-    daily_updates: false,
-    daily_update_time: "06:00:00",
+    daily_updates: report.daily_updates,
+    daily_update_time: report.daily_update_time,
     daily_update_timezone: report.daily_update_timezone,
     last_checked_at: null,
     last_check_error: null,
     credentials_invalid_at: report.credentials_invalid_at,
     currency_code: report.currency_code,
     currency_symbol: report.currency_symbol,
-    push_enabled: false,
-    telegram_enabled: false,
+    push_enabled: report.push_enabled,
+    telegram_enabled: report.telegram_enabled,
     shared_by: report.owner_email as string | null,
   }));
 
@@ -50,7 +50,7 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
 
   // Banner: a report sends daily updates as notifications but no
   // device is set up for them.
-  const pushReportCount = (reports ?? []).filter(
+  const pushReportCount = [...(reports ?? []), ...sharedReports].filter(
     (report) => report.push_enabled && report.daily_updates && report.is_active !== false,
   ).length;
   // Null when not counted: only a real 0 means "no device".

@@ -290,7 +290,8 @@
 				{/if}
 				{#if report.shared_by}
 					<p class="card-shared">Shared by {report.shared_by} · View only</p>
-				{:else if !paused}
+				{/if}
+				{#if !paused}
 					{@const channels = [report.push_enabled ? 'App' : '', report.telegram_enabled ? 'Telegram' : ''].filter(Boolean)}
 					{@const telegramMissing = report.telegram_enabled && !telegramLinked}
 					<a class="card-foot" href={`/dashboard/reports/${report.id}#delivery`} aria-label={`Updates for ${report.name}`}>
@@ -429,7 +430,7 @@
 	}
 
 	.card-shared {
-		margin: auto 0 0;
+		margin: 0;
 		padding: var(--space-3) var(--space-4);
 		border-top: 1px solid var(--color-border);
 		font-size: var(--text-xs);

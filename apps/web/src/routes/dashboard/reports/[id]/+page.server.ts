@@ -1,5 +1,5 @@
 import { error, fail, redirect } from "@sveltejs/kit";
-import { parseDeliveryForm, saveDeliverySettings } from "$lib/server/delivery";
+import { parseDeliveryForm, saveDeliverySettings, saveShareDeliverySettings } from "$lib/server/delivery";
 import { requireEnv, workerEnvOrUndefined } from "$lib/server/env";
 import { reenterRed61Password } from "$lib/server/reports";
 import {
@@ -47,10 +47,16 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
         currency_symbol: shared.currency_symbol,
         credentials_invalid_at: shared.credentials_invalid_at,
         daily_update_timezone: shared.daily_update_timezone,
+        // The recipient's own daily update.
+        push_enabled: shared.push_enabled,
+        telegram_enabled: shared.telegram_enabled,
+        daily_updates: shared.daily_updates,
+        daily_update_time: shared.daily_update_time,
+        daily_update_mode: shared.daily_update_mode,
       },
       sharedBy: shared.owner_email,
       recipients: [],
-      pushDeviceCount: 0,
+      pushDeviceCount: pushDeviceCount ?? 0,
       setup: false,
       tipPrompt: null,
     };
@@ -103,16 +109,16 @@ export const actions: Actions = {
     if (!parsed.ok) return fail(400, { deliveryError: parsed.error });
 
     const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
-    const result = await saveDeliverySettings(
-      {
-        userClient: locals.supabase,
-        admin: createAdminClient(env),
-        queue: workerEnvOrUndefined()?.PUSH_QUEUE,
-        userId: locals.user!.id,
-        reportId: params.id,
-      },
-      parsed.settings,
-    );
+    const context = {
+      userClient: locals.supabase,
+      admin: createAdminClient(env),
+      queue: workerEnvOrUndefined()?.PUSH_QUEUE,
+      userId: locals.user!.id,
+      reportId: params.id,
+    };
+    let result = await saveDeliverySettings(context, parsed.settings);
+    // Not theirs: a report shared with them has its own settings.
+    if (!result.ok && result.status === 404) result = await saveShareDeliverySettings(context, parsed.settings);
     if (!result.ok) return fail(result.status, { deliveryError: result.error });
     return { deliverySaved: true, delivery: result };
   },
