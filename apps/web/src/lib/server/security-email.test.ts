@@ -8,7 +8,7 @@ describe("passkeyAddedEmail", () => {
       siteUrl: "https://redports.app/",
       when: new Date("2026-12-09T16:00:00Z"),
     });
-    expect(email.subject).toBe("Passkey added to Redports account");
+    expect(email.subject).toBe("Passkey added to Redports");
     expect(email.text).toContain("A passkey (<b>Laptop</b>) was added");
     expect(email.text).toContain("https://redports.app/dashboard/account#passkeys");
     expect(email.html).toContain("&#60;b&#62;Laptop&#60;/b&#62;");

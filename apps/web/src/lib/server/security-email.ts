@@ -9,7 +9,7 @@
  * email) nothing is sent.
  */
 
-import { noReplyEmailFrom } from "@redports/core";
+import { emailStrong, escapeHtml, noReplyEmailFrom, renderEmailHtml, renderEmailText } from "@redports/core";
 
 /** no-reply@ the site's own domain (it must be onboarded to Cloudflare Email Service). */
 export const securityEmailFrom = noReplyEmailFrom;
@@ -25,27 +25,25 @@ export interface EmailSender {
   }): Promise<{ messageId: string }>;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
 export function passkeyAddedEmail(params: { passkeyName: string; siteUrl: string; when: Date }) {
   const when = params.when.toUTCString();
-  const accountUrl = `${params.siteUrl.replace(/\/+$/, "")}/dashboard/account#passkeys`;
-  const subject = "Passkey added to Redports account";
-  const text = [
-    `A passkey (${params.passkeyName}) was added to the Redports account for this email address on ${when}.`,
-    "",
-    "It can be used to sign in instead of your password.",
-    "",
-    `If this wasn't you, remove it and change your password: ${accountUrl}`,
-  ].join("\n");
-  const html = [
-    "<h2>A passkey was added</h2>",
-    `<p>A passkey (<strong>${escapeHtml(params.passkeyName)}</strong>) was added to the Redports account for this email address on ${escapeHtml(when)}.</p>`,
-    "<p>It can be used to sign in instead of your password.</p>",
-    `<p>If this wasn't you, <a href="${escapeHtml(accountUrl)}">remove it</a> and change your password.</p>`,
-  ].join("\n");
+  const site = params.siteUrl.replace(/\/+$/, "");
+  const accountUrl = `${site}/dashboard/account#passkeys`;
+  const subject = "Passkey added to Redports";
+  const text = renderEmailText({
+    paragraphs: [`A passkey (${params.passkeyName}) was added to the Redports account for this email address on ${when}.`],
+    smallPrint: [`Not you? Remove it and change the password: ${accountUrl}`],
+  });
+  const html = renderEmailHtml({
+    title: "Passkey added",
+    preheader: `${escapeHtml(params.passkeyName)} can now log in to Redports.`,
+    homeUrl: escapeHtml(site),
+    paragraphs: [
+      `A passkey (${emailStrong(escapeHtml(params.passkeyName))}) was added to the Redports account for this email address on ${escapeHtml(when)}.`,
+    ],
+    button: { label: "Open Account page", url: escapeHtml(accountUrl) },
+    smallPrint: ["Not you? Remove it there and change the password."],
+  });
   return { subject, text, html };
 }
 

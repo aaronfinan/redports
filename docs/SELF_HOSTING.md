@@ -20,7 +20,7 @@ A few things point at the original deployment. Change them before you deploy any
 - `apps/web/wrangler.jsonc` and `apps/ingest/wrangler.jsonc`: set `account_id` to your Cloudflare account ID, or delete the line and let `wrangler` ask. Set `PUBLIC_SITE_URL` (web) and `SITE_URL` (ingest) to your address.
 - `supabase/config.toml`: `site_url` and `additional_redirect_urls`.
 - `packages/core/src/fair-use.ts`: `SUPPORT_EMAIL`.
-- The name. Search for `Redports` and `redports.app` across `apps/web/src`, `apps/web/static/manifest.webmanifest`, `supabase/templates` and `packages/core/src/messages`, and swap in your own.
+- The name. Search for `Redports` and `redports.app` across `apps/web/src`, `apps/web/static/manifest.webmanifest`, `packages/core/src/email.ts` (then regenerate `supabase/templates`, see the top of `packages/core/test/email-templates.test.ts`) and `packages/core/src/messages`, and swap in your own.
 
 ## 2. Generate your keys
 

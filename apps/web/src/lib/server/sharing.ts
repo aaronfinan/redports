@@ -11,7 +11,7 @@
  * only the columns they may see. All of these take the service-role client.
  */
 
-import { noReplyEmailFrom } from "@redports/core";
+import { emailStrong, escapeHtml, noReplyEmailFrom, renderEmailHtml, renderEmailText } from "@redports/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EmailSender } from "$lib/server/security-email";
 
@@ -59,10 +59,6 @@ function siteBase(siteUrl: string): string {
   return siteUrl.replace(/\/+$/, "");
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
 export interface ShareEmailParams {
   ownerEmail: string;
   reportName: string;
@@ -71,42 +67,53 @@ export interface ShareEmailParams {
   siteUrl: string;
 }
 
+function shareEmail(
+  params: ShareEmailParams,
+  input: { title: string; pitch?: string; action: { label: string; url: string }; lead?: string; smallPrint: string[] },
+) {
+  const owner = escapeHtml(params.ownerEmail);
+  const report = escapeHtml(params.reportName);
+  const subject = `${params.ownerEmail} shared "${params.reportName}" on Redports`;
+  const sharedText = `${params.ownerEmail} shared the Redports report "${params.reportName}" with this email address. View only.`;
+  const sharedHtml = `${emailStrong(owner)} shared the Redports report ${emailStrong(report)} with this email address. View only.`;
+  const notYou = `Don't know ${params.ownerEmail}? Ignore this email.`;
+  const text = renderEmailText({
+    paragraphs: [sharedText, input.pitch, input.lead].filter((line): line is string => Boolean(line)),
+    action: input.action,
+    smallPrint: [...input.smallPrint, notYou],
+  });
+  const html = renderEmailHtml({
+    title: input.title,
+    preheader: `${owner} shared ${report}.`,
+    homeUrl: escapeHtml(siteBase(params.siteUrl)),
+    paragraphs: [sharedHtml, ...[input.pitch, input.lead].filter((line): line is string => Boolean(line)).map(escapeHtml)],
+    button: { label: escapeHtml(input.action.label), url: escapeHtml(input.action.url) },
+    smallPrint: [...input.smallPrint, notYou].map(escapeHtml),
+  });
+  return { subject, text, html };
+}
+
 /** To someone who already has an account: the report is on their dashboard. */
 export function reportSharedEmail(params: ShareEmailParams) {
-  const url = `${siteBase(params.siteUrl)}/dashboard/reports/${params.reportId}`;
-  const subject = `${params.ownerEmail} shared "${params.reportName}" on Redports`;
-  const text = [
-    `${params.ownerEmail} shared the Redports report "${params.reportName}" with this email address. View only.`,
-    "",
-    `Open it: ${url}`,
-    "",
-    `If you don't know ${params.ownerEmail}, ignore this email.`,
-  ].join("\n");
-  const html = [
-    `<p><strong>${escapeHtml(params.ownerEmail)}</strong> shared the Redports report <strong>${escapeHtml(params.reportName)}</strong> with this email address. View only.</p>`,
-    `<p><a href="${escapeHtml(url)}">Open the report</a></p>`,
-    `<p>If you don't know ${escapeHtml(params.ownerEmail)}, ignore this email.</p>`,
-  ].join("\n");
-  return { subject, text, html };
+  return shareEmail(params, {
+    title: "Report shared",
+    action: { label: "Open report", url: `${siteBase(params.siteUrl)}/dashboard/reports/${params.reportId}` },
+    smallPrint: [],
+  });
 }
 
 /** To an address with no confirmed account: sign up with it to see the report. */
 export function shareInvitationEmail(params: ShareEmailParams) {
-  const url = `${siteBase(params.siteUrl)}/signup?email=${encodeURIComponent(params.recipientEmail)}`;
-  const subject = `${params.ownerEmail} shared "${params.reportName}" on Redports`;
-  const text = [
-    `${params.ownerEmail} shared the Redports report "${params.reportName}" with this email address. Redports shows live Red61 sales figures. Free.`,
-    "",
-    `Sign up with this email address to see it: ${url}`,
-    "",
-    `The invitation lasts ${INVITATION_DAYS} days. If you don't know ${params.ownerEmail}, ignore this email.`,
-  ].join("\n");
-  const html = [
-    `<p><strong>${escapeHtml(params.ownerEmail)}</strong> shared the Redports report <strong>${escapeHtml(params.reportName)}</strong> with this email address. Redports shows live Red61 sales figures. Free.</p>`,
-    `<p><a href="${escapeHtml(url)}">Sign up with this email address</a> to see it.</p>`,
-    `<p>The invitation lasts ${INVITATION_DAYS} days. If you don't know ${escapeHtml(params.ownerEmail)}, ignore this email.</p>`,
-  ].join("\n");
-  return { subject, text, html };
+  return shareEmail(params, {
+    title: "Report shared",
+    pitch: "Redports shows live Red61 reports on your phone. Free (tips accepted).",
+    lead: "Sign up with this email address to see it.",
+    action: {
+      label: "Sign up",
+      url: `${siteBase(params.siteUrl)}/signup?email=${encodeURIComponent(params.recipientEmail)}`,
+    },
+    smallPrint: [`The invitation lasts ${INVITATION_DAYS} days.`],
+  });
 }
 
 async function sendShareEmail(

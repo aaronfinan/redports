@@ -4,6 +4,7 @@ export * from "./safe-fetch.js";
 export * from "./tips.js";
 export * from "./fair-use.js";
 export * from "./broadcast.js";
+export * from "./email.js";
 export * from "./datetime.js";
 export * from "./crypto.js";
 export * from "./red61/index.js";

@@ -108,23 +108,46 @@ pass = "env(SUPABASE_AUTH_SMTP_PASS)"
 admin_email = "no-reply@redports.app"
 sender_name = "Redports"
 
-# Branded HTML templates in ./templates/ (push them to a hosted project with scripts/sync-supabase-email-templates.mjs).
+# Branded HTML templates in ./templates/, generated from packages/core/src/email.ts
+# (packages/core/test/email-templates.test.ts keeps these blocks in step).
+# Push them to a hosted project with scripts/sync-supabase-email-templates.mjs.
+
 [auth.email.template.confirmation]
-subject = "Confirm your Redports account"
+subject = "Confirm email for Redports"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
-subject = "Reset your Redports password"
+subject = "Reset Redports password"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.template.magic_link]
-subject = "Sign in to Redports"
+subject = "Log in to Redports"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.invite]
-subject = "You're invited to Redports"
+subject = "Invitation to Redports"
 content_path = "./supabase/templates/invite.html"
 
 [auth.email.template.email_change]
-subject = "Confirm your new Redports email"
+subject = "Confirm new email for Redports"
 content_path = "./supabase/templates/email_change.html"
+
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Redports password changed"
+content_path = "./supabase/templates/password_changed_notification.html"
+
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Redports email address changed"
+content_path = "./supabase/templates/email_changed_notification.html"
+
+[auth.email.notification.mfa_factor_enrolled]
+enabled = true
+subject = "Authenticator app added to Redports"
+content_path = "./supabase/templates/mfa_factor_enrolled_notification.html"
+
+[auth.email.notification.mfa_factor_unenrolled]
+enabled = true
+subject = "Authenticator app removed from Redports"
+content_path = "./supabase/templates/mfa_factor_unenrolled_notification.html"

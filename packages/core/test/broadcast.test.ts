@@ -95,8 +95,15 @@ describe("buildBroadcastEmail", () => {
   });
 
   it("escapes the message and keeps its paragraphs and line breaks", () => {
-    expect(email.html).toContain("<p>Reports pause at 22:00.<br>Back by 23:00.</p>");
-    expect(email.html).toContain("<p>&#60;b&#62;Sorry&#60;/b&#62; &#38; thanks.</p>");
+    expect(email.html).toContain("Reports pause at 22:00.<br>Back by 23:00.\n");
+    expect(email.html).toContain("&#60;b&#62;Sorry&#60;/b&#62; &#38; thanks.\n");
+    expect(email.html).not.toContain("<b>Sorry");
+  });
+
+  it("uses the branded layout", () => {
+    expect(email.html).toContain("<!DOCTYPE html>");
+    expect(email.html).toContain("Live Red61 reports on your phone");
+    expect(email.html).toContain("studio project");
   });
 
   it("links to the opt-out page in the body and the List-Unsubscribe header", () => {

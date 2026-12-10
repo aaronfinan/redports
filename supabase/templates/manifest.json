@@ -1,0 +1,74 @@
+[
+  {
+    "file": "confirmation.html",
+    "section": "template",
+    "name": "confirmation",
+    "subjectKey": "mailer_subjects_confirmation",
+    "contentKey": "mailer_templates_confirmation_content",
+    "subject": "Confirm email for Redports"
+  },
+  {
+    "file": "recovery.html",
+    "section": "template",
+    "name": "recovery",
+    "subjectKey": "mailer_subjects_recovery",
+    "contentKey": "mailer_templates_recovery_content",
+    "subject": "Reset Redports password"
+  },
+  {
+    "file": "magic_link.html",
+    "section": "template",
+    "name": "magic_link",
+    "subjectKey": "mailer_subjects_magic_link",
+    "contentKey": "mailer_templates_magic_link_content",
+    "subject": "Log in to Redports"
+  },
+  {
+    "file": "invite.html",
+    "section": "template",
+    "name": "invite",
+    "subjectKey": "mailer_subjects_invite",
+    "contentKey": "mailer_templates_invite_content",
+    "subject": "Invitation to Redports"
+  },
+  {
+    "file": "email_change.html",
+    "section": "template",
+    "name": "email_change",
+    "subjectKey": "mailer_subjects_email_change",
+    "contentKey": "mailer_templates_email_change_content",
+    "subject": "Confirm new email for Redports"
+  },
+  {
+    "file": "password_changed_notification.html",
+    "section": "notification",
+    "name": "password_changed",
+    "subjectKey": "mailer_subjects_password_changed_notification",
+    "contentKey": "mailer_templates_password_changed_notification_content",
+    "subject": "Redports password changed"
+  },
+  {
+    "file": "email_changed_notification.html",
+    "section": "notification",
+    "name": "email_changed",
+    "subjectKey": "mailer_subjects_email_changed_notification",
+    "contentKey": "mailer_templates_email_changed_notification_content",
+    "subject": "Redports email address changed"
+  },
+  {
+    "file": "mfa_factor_enrolled_notification.html",
+    "section": "notification",
+    "name": "mfa_factor_enrolled",
+    "subjectKey": "mailer_subjects_mfa_factor_enrolled_notification",
+    "contentKey": "mailer_templates_mfa_factor_enrolled_notification_content",
+    "subject": "Authenticator app added to Redports"
+  },
+  {
+    "file": "mfa_factor_unenrolled_notification.html",
+    "section": "notification",
+    "name": "mfa_factor_unenrolled",
+    "subjectKey": "mailer_subjects_mfa_factor_unenrolled_notification",
+    "contentKey": "mailer_templates_mfa_factor_unenrolled_notification_content",
+    "subject": "Authenticator app removed from Redports"
+  }
+]

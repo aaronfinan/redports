@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * Push branded auth email templates from supabase/templates/ to a hosted Supabase project.
+ * Edit them in packages/core/src/email.ts, not here: the files are generated.
  *
  * Requires:
  *   SUPABASE_ACCESS_TOKEN — personal access token from https://supabase.com/dashboard/account/tokens
@@ -20,38 +21,8 @@ const templatesDir = join(root, "supabase", "templates");
 const accessToken = process.env.SUPABASE_ACCESS_TOKEN;
 const projectRef = process.env.SUPABASE_PROJECT_REF;
 
-const templates = {
-  confirmation: {
-    subjectKey: "mailer_subjects_confirmation",
-    contentKey: "mailer_templates_confirmation_content",
-    subject: "Confirm your Redports account",
-    file: "confirmation.html",
-  },
-  recovery: {
-    subjectKey: "mailer_subjects_recovery",
-    contentKey: "mailer_templates_recovery_content",
-    subject: "Reset your Redports password",
-    file: "recovery.html",
-  },
-  magic_link: {
-    subjectKey: "mailer_subjects_magic_link",
-    contentKey: "mailer_templates_magic_link_content",
-    subject: "Sign in to Redports",
-    file: "magic_link.html",
-  },
-  invite: {
-    subjectKey: "mailer_subjects_invite",
-    contentKey: "mailer_templates_invite_content",
-    subject: "You're invited to Redports",
-    file: "invite.html",
-  },
-  email_change: {
-    subjectKey: "mailer_subjects_email_change",
-    contentKey: "mailer_templates_email_change_content",
-    subject: "Confirm your new Redports email",
-    file: "email_change.html",
-  },
-};
+// Written by packages/core/test/email-templates.test.ts from packages/core/src/email.ts.
+const templates = JSON.parse(readFileSync(join(templatesDir, "manifest.json"), "utf8"));
 
 if (!accessToken) {
   console.error("Missing SUPABASE_ACCESS_TOKEN.");
@@ -66,7 +37,7 @@ if (!projectRef) {
 }
 
 const payload = {};
-for (const config of Object.values(templates)) {
+for (const config of templates) {
   const html = readFileSync(join(templatesDir, config.file), "utf8").trim();
   payload[config.subjectKey] = config.subject;
   payload[config.contentKey] = html;
@@ -87,4 +58,4 @@ if (!response.ok) {
   process.exit(1);
 }
 
-console.log(`Synced ${Object.keys(templates).length} email templates to project ${projectRef}.`);
+console.log(`Synced ${templates.length} email templates to project ${projectRef}.`);

@@ -1,4 +1,5 @@
 import type { BroadcastDeliveryStatus } from "./types.js";
+import { emailLink, escapeHtml, renderEmailHtml, renderEmailText } from "./email.js";
 
 /** Where one delivery of an admin broadcast goes. */
 export type BroadcastChannel = "push" | "telegram" | "email";
@@ -101,24 +102,6 @@ export function isRetryableEmailError(code: string | null | undefined): boolean 
   return Boolean(code && RETRYABLE_EMAIL_ERROR_CODES.has(code));
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
-/**
- * no-reply@ the site's own domain, for email the app sends itself. The
- * domain must be onboarded to Cloudflare Email Service.
- */
-export function noReplyEmailFrom(siteUrl: string): { email: string; name: string } {
-  let host = "redports.app";
-  try {
-    host = new URL(siteUrl).hostname.replace(/^www\./, "") || host;
-  } catch {
-    // Keep the default.
-  }
-  return { email: `no-reply@${host}`, name: "Redports" };
-}
-
 export interface BroadcastEmail {
   subject: string;
   text: string;
@@ -148,25 +131,24 @@ export function buildBroadcastEmail(input: {
       ? `${site}/email/unsubscribe?token=${encodeURIComponent(input.unsubscribeToken)}`
       : null;
 
-  const footerText = unsubscribeUrl
+  const footer = unsubscribeUrl
     ? ["Feature news from Redports.", `Turn these emails off: ${unsubscribeUrl}`]
     : ["A service notice about Redports, sent to every account."];
   const footerHtml = unsubscribeUrl
-    ? `Feature news from Redports. <a href="${escapeHtml(unsubscribeUrl)}">Turn these emails off</a>.`
+    ? `Feature news from Redports. ${emailLink(escapeHtml(unsubscribeUrl), "Turn these emails off")}.`
     : "A service notice about Redports, sent to every account.";
 
-  const text = [message, "", "--", ...footerText].join("\n");
+  const paragraphs = message.split(/\n\s*\n/).map((paragraph) => paragraph.trim());
 
-  const paragraphs = message
-    .split(/\n\s*\n/)
-    .map((paragraph) => `<p>${escapeHtml(paragraph.trim()).replace(/\n/g, "<br>")}</p>`)
-    .join("\n");
+  const text = renderEmailText({ paragraphs, footer });
 
-  const html = [
-    `<h2>${escapeHtml(title)}</h2>`,
-    paragraphs,
-    `<p style="margin-top:2em;font-size:12px;color:#666">${footerHtml}</p>`,
-  ].join("\n");
+  const html = renderEmailHtml({
+    title: escapeHtml(title),
+    preheader: escapeHtml(paragraphs[0]?.replace(/\s+/g, " ").slice(0, 120) ?? ""),
+    homeUrl: escapeHtml(site),
+    paragraphs: paragraphs.map((paragraph) => escapeHtml(paragraph).replace(/\n/g, "<br>")),
+    footerNote: footerHtml,
+  });
 
   return {
     // Subject lines can't hold line breaks.
