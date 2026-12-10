@@ -69,6 +69,12 @@
 				</dd>
 			</div>
 			<div>
+				<dt>Shared reports</dt>
+				<dd>
+					Who each report is shared with, and since when. An invitation to someone without an account keeps their email address for 30 days, or until they sign up. Whether they open the report isn't recorded.
+				</dd>
+			</div>
+			<div>
 				<dt>Notification devices</dt>
 				<dd>
 					For each phone or computer with notifications on: the address its browser provides for sending notifications, its encryption keys, a label like "iPhone · Safari", and the sign-in it belongs to, so notifications stop on log out.
@@ -155,7 +161,7 @@
 			<div>
 				<dt>Cloudflare</dt>
 				<dd>
-					Runs the app and the daily sends, sends sign-in and password-reset emails (Cloudflare Email Service), and checks sign-up and reset forms for bots (Turnstile).
+					Runs the app and the daily sends, sends sign-in, password-reset and share emails (Cloudflare Email Service), and checks sign-up and reset forms for bots (Turnstile).
 				</dd>
 			</div>
 			{#if page.data.tipsEnabled}

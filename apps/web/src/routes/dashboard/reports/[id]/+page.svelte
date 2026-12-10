@@ -42,6 +42,13 @@
 	let report = $derived(data.report);
 	let userId = $derived(page.data.userId as string);
 	const isPaused = $derived(report.is_active === false);
+	/** Shared with this user by someone else: view only. */
+	const sharedBy = $derived(data.sharedBy);
+	/** Null for a report shared with this user. */
+	const ownReport = $derived(data.sharedBy === null ? data.report : null);
+	let sharing = $state(false);
+	let leaving = $state(false);
+	let confirmingLeave = $state(false);
 
 	// Figures: the device's saved copy first, then live from Red61.
 	let local = $state<LiveReport | null>(null);
@@ -269,16 +276,25 @@
 	{:else}
 		<div class="title-row">
 			<h1>{report.name}</h1>
-			<button class="btn btn-ghost btn-sm" type="button" onclick={() => (renaming = true)}>Rename</button>
+			{#if !sharedBy}
+				<button class="btn btn-ghost btn-sm" type="button" onclick={() => (renaming = true)}>Rename</button>
+			{/if}
 		</div>
 	{/if}
 	<p class="head-meta">
 		{report.num_events} event{report.num_events === 1 ? '' : 's'} · {report.num_venues}
 		venue{report.num_venues === 1 ? '' : 's'}
 	</p>
+	{#if sharedBy}
+		<p class="head-meta shared-by">Shared by {sharedBy} · View only</p>
+	{/if}
 </header>
 
-{#if isPaused}
+{#if isPaused && sharedBy}
+	<div class="callout callout-warning callout-flow" role="status">
+		<strong>Paused by the owner.</strong> No figures until it's activated.
+	</div>
+{:else if isPaused}
 	<div class="callout callout-warning callout-flow paused-callout" role="status">
 		<p>
 			<strong>Paused.</strong> No figures, daily updates or Telegram messages until activated.
@@ -301,7 +317,11 @@
 	</div>
 {/if}
 
-{#if credentialsInvalid}
+{#if credentialsInvalid && sharedBy}
+	<div class="callout callout-danger callout-flow" role="alert">
+		<strong>Red61 rejected the shareable link password.</strong> The owner needs to re-enter it.
+	</div>
+{:else if credentialsInvalid}
 	<div class="callout callout-danger callout-flow paused-callout" role="alert">
 		<p>
 			<strong>Red61 rejected the shareable link password.</strong> Redports has stopped fetching this report so
@@ -324,17 +344,19 @@
 {/if}
 
 {#snippet delivery()}
+	{#if ownReport}
 	<DeliveryCard
-		{report}
+		report={ownReport}
 		setup={data.setup}
 		telegramLinked={Boolean(page.data.telegramLinkedAt)}
 		telegramUsername={(page.data.telegramUsername as string | null) ?? null}
 		pushDeviceCount={data.pushDeviceCount}
 		error={form && 'deliveryError' in form ? (form.deliveryError ?? '') : ''}
 	/>
+	{/if}
 {/snippet}
 
-{#if data.setup}
+{#if data.setup && !sharedBy}
 	{@render delivery()}
 {/if}
 
@@ -426,7 +448,7 @@
 	</section>
 {/if}
 
-{#if !data.setup}
+{#if !data.setup && !sharedBy}
 	{@render delivery()}
 {/if}
 
@@ -440,6 +462,8 @@
 				<p class="skeleton-line"><span class="skeleton">Loading sessions loading</span></p>
 			{:else if status === 'loading' || !localReady}
 				<p class="prose">Fetching from Red61…</p>
+			{:else if credentialsInvalid && sharedBy}
+				<p class="prose">Sessions show here once the owner re-enters the shareable link password.</p>
 			{:else if credentialsInvalid}
 				<p class="prose">Re-enter the shareable link password above to see this report's sessions.</p>
 			{:else if status === 'error' || status === 'waiting'}
@@ -545,6 +569,156 @@
 	</section>
 {/if}
 
+{#if sharedBy}
+<details class="setting panel manage">
+	<summary>
+		<span class="setting-title">Manage report</span>
+		<span class="setting-value">Leave</span>
+		<span class="setting-chevron" aria-hidden="true">
+			<svg viewBox="0 0 20 20" width="18" height="18"
+				><path
+					d="M5 7.5 10 12.5 15 7.5"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/></svg
+			>
+		</span>
+	</summary>
+	<div class="setting-body manage-body">
+		<div class="action-row">
+			<div>
+				<p class="action-label">Leave report</p>
+				<p class="action-hint">
+					Removes it from this account. Figures saved on this device for it are removed too. {sharedBy} can share it again.
+				</p>
+			</div>
+			{#if confirmingLeave}
+				<form
+					method="POST"
+					action="?/leave"
+					use:enhance={() => {
+						leaving = true;
+						void clearReportHistory(userId, report.id).catch(() => undefined);
+						return async (event) => {
+							leaving = false;
+							await finishAction(event, "Couldn't remove the report. Try again.");
+						};
+					}}
+					class="cluster confirm-delete"
+				>
+					<button class="btn btn-ghost btn-sm" type="button" onclick={() => (confirmingLeave = false)}>Cancel</button>
+					<button class="btn btn-danger btn-sm" type="submit" disabled={leaving}>
+						{leaving ? 'Leaving…' : 'Confirm leave'}
+					</button>
+				</form>
+			{:else}
+				<button class="btn btn-danger btn-sm" type="button" onclick={() => (confirmingLeave = true)}>Leave</button>
+			{/if}
+		</div>
+	</div>
+</details>
+{:else}
+<details class="setting panel" open={Boolean(form && ('shareError' in form || 'shareMessage' in form))}>
+	<summary>
+		<span class="setting-title">Share</span>
+		<span class="setting-value">
+			{data.recipients.length === 0
+				? 'Not shared'
+				: `${data.recipients.length} ${data.recipients.length === 1 ? 'person' : 'people'}`}
+		</span>
+		<span class="setting-chevron" aria-hidden="true">
+			<svg viewBox="0 0 20 20" width="18" height="18"
+				><path
+					d="M5 7.5 10 12.5 15 7.5"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/></svg
+			>
+		</span>
+	</summary>
+	<div class="setting-body">
+		<p class="action-hint share-hint">
+			View only. They see the figures, not the shareable link, username or password. Someone without an account is
+			emailed an invitation to sign up.
+		</p>
+		<form
+			method="POST"
+			action="?/share"
+			class="share-form"
+			use:enhance={() => {
+				sharing = true;
+				return async ({ result, update }) => {
+					sharing = false;
+					if (result.type === 'error') {
+						actionError = "Couldn't share the report. Try again.";
+						return;
+					}
+					actionError = '';
+					await update({ reset: result.type === 'success' });
+				};
+			}}
+		>
+			<label class="visually-hidden" for="share-email">Email address</label>
+			<input
+				class="input"
+				id="share-email"
+				name="email"
+				type="email"
+				autocomplete="off"
+				placeholder="Email address"
+				required
+				maxlength="320"
+				value={form && 'shareEmail' in form ? (form.shareEmail ?? '') : ''}
+				aria-invalid={form && 'shareError' in form ? 'true' : undefined}
+				aria-describedby="share-status"
+			/>
+			<button class="btn btn-primary btn-sm" type="submit" disabled={sharing}>
+				{sharing ? 'Sharing…' : 'Share'}
+			</button>
+		</form>
+		<p id="share-status" class="share-status" aria-live="polite">
+			{#if form && 'shareError' in form && form.shareError}
+				<span class="field-error">{form.shareError}</span>
+			{:else if form && 'shareMessage' in form && form.shareMessage}
+				{form.shareMessage}
+			{/if}
+		</p>
+
+		{#if data.recipients.length > 0}
+			<ul class="recipient-list" role="list">
+				{#each data.recipients as person (person.email)}
+					<li class="recipient">
+						<span class="recipient-email">
+							{person.email}
+							{#if person.pending}<span class="recipient-tag">Invited</span>{/if}
+						</span>
+						<form
+							method="POST"
+							action="?/unshare"
+							use:enhance={() => async (event) => {
+								await finishAction(event, "Couldn't remove them. Try again.");
+							}}
+						>
+							{#if person.user_id}
+								<input type="hidden" name="userId" value={person.user_id} />
+							{:else}
+								<input type="hidden" name="email" value={person.email} />
+							{/if}
+							<button class="btn btn-ghost btn-sm" type="submit" aria-label="Remove {person.email}">Remove</button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+</details>
+
 <details class="setting panel manage">
 	<summary>
 		<span class="setting-title">Manage report</span>
@@ -623,8 +797,9 @@
 		</div>
 	</div>
 </details>
+{/if}
 
-
+{#if ownReport}
 <Sheet
 	bind:open={passwordOpen}
 	title="Re-enter shareable link password"
@@ -660,7 +835,7 @@
 			};
 		}}
 	>
-		<p class="password-user">Shareable link username: <strong>{report.red61_username}</strong></p>
+		<p class="password-user">Shareable link username: <strong>{ownReport.red61_username}</strong></p>
 		<div class="field">
 			<label class="field-label" for="red61-password-input">Shareable link password</label>
 			<input
@@ -686,6 +861,7 @@
 		</div>
 	</form>
 </Sheet>
+{/if}
 
 <style>
 	.report-head {
@@ -988,6 +1164,70 @@
 	}
 
 	/* Manage ---------------------------------------------------------- */
+
+	.shared-by {
+		margin-top: 0;
+	}
+
+	.share-hint {
+		margin: 0;
+	}
+
+	.share-form {
+		display: flex;
+		gap: var(--space-2);
+		margin: 0;
+	}
+
+	.share-form .input {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.share-status {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-ink-muted);
+	}
+
+	.share-status:empty {
+		display: none;
+	}
+
+	.recipient-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.recipient {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding: var(--space-2) 0;
+		border-bottom: 1px solid var(--color-border);
+		font-size: var(--text-sm);
+	}
+
+	.recipient:last-child {
+		border-bottom: none;
+	}
+
+	.recipient-email {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.recipient-tag {
+		margin-left: var(--space-2);
+		font-size: var(--text-xs);
+		color: var(--color-ink-faint);
+	}
+
+	.recipient form {
+		margin: 0;
+	}
 
 	.manage-body {
 		gap: var(--space-4);

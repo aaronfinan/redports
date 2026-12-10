@@ -187,3 +187,73 @@ describe("POST /api/reports/[id]/live", () => {
     expect(logged).not.toContain("76543");
   });
 });
+
+describe("POST /api/reports/[id]/live for a shared report", () => {
+  async function runShared(options: { share: boolean; row?: typeof ownedReport; claim?: number }) {
+    const user = createSupabaseStub((call) => {
+      if (call.table === "reports") return { data: null, error: null };
+      if (call.table === "report_shares") {
+        return { data: options.share ? { report_id: REPORT_ID } : null, error: null };
+      }
+      return undefined;
+    });
+    const admin = createSupabaseStub((call) => {
+      if (call.op === "rpc") return { data: options.claim ?? 0, error: null };
+      if (call.table === "reports" && call.op === "select") return { data: options.row ?? ownedReport, error: null };
+      return undefined;
+    });
+    const getAdmin = vi.fn(() => ({ admin: admin.client, credentialEncryptionKey: "key" }));
+    const response = await handleLiveReportRequest({
+      request: request(),
+      reportId: REPORT_ID,
+      userId: "recipient-1",
+      userClient: user.client,
+      getAdmin,
+    });
+    return { response, user, admin, getAdmin, body: await response.json() };
+  }
+
+  it("fetches for a recipient after checking their share, loading the row through the admin client", async () => {
+    const { response, body, user, admin } = await runShared({ share: true });
+    expect(response.status).toBe(200);
+    expect(body.totalSoldCount).toBe(98321);
+    const share = user.calls.find((call) => call.table === "report_shares");
+    expect(share?.filters).toEqual([
+      ["report_id", REPORT_ID],
+      ["user_id", "recipient-1"],
+    ]);
+    expect(admin.calls.find((call) => call.table === "reports" && call.op === "select")?.filters).toEqual([
+      ["id", REPORT_ID],
+    ]);
+    expect(admin.calls.some((call) => call.op === "rpc")).toBe(true);
+  });
+
+  it("returns 404 without a share, without touching the admin client", async () => {
+    const { response, getAdmin } = await runShared({ share: false });
+    expect(response.status).toBe(404);
+    expect(getAdmin).not.toHaveBeenCalled();
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+  });
+
+  it("tells a recipient the owner has to act", async () => {
+    const paused = await runShared({ share: true, row: { ...ownedReport, is_active: false } });
+    expect(paused.response.status).toBe(409);
+    expect(paused.body).toMatchObject({ paused: true, error: "Paused by the owner." });
+
+    const rejected = await runShared({
+      share: true,
+      row: { ...ownedReport, credentials_invalid_at: "2026-12-07T10:00:00Z" },
+    });
+    expect(rejected.body).toMatchObject({
+      credentialsInvalid: true,
+      error: "Red61 rejected the password. The owner needs to re-enter it.",
+    });
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+  });
+
+  it("shares the report's 20-second limit", async () => {
+    const { response } = await runShared({ share: true, claim: 9 });
+    expect(response.status).toBe(429);
+    expect(fetchRed61Report).not.toHaveBeenCalled();
+  });
+});

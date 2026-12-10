@@ -32,6 +32,9 @@
 	let now = $state(Date.now());
 	let announcement = $state('');
 
+	/** The user's own reports, then those shared with them. */
+	const allReports = $derived([...data.reports, ...data.sharedReports]);
+
 	const run = createLimiter(LIVE_CONCURRENCY);
 	const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -98,7 +101,7 @@
 	}
 
 	async function refreshAll() {
-		const targets = data.reports.filter(fetchable);
+		const targets = allReports.filter(fetchable);
 		if (targets.length === 0) return;
 		announcement = 'Updating reports…';
 		slow = false;
@@ -114,7 +117,7 @@
 	}
 
 	onMount(() => {
-		for (const report of data.reports) {
+		for (const report of allReports) {
 			if (report.is_active === false) patch(report.id, { status: 'paused' });
 			else if (report.credentials_invalid_at) patch(report.id, { status: 'credentials' });
 		}
@@ -126,7 +129,7 @@
 				try {
 					const saved = await getLatestSnapshots(
 						userId,
-						data.reports.filter(fetchable).map((report) => report.id)
+						allReports.filter(fetchable).map((report) => report.id)
 					);
 					for (const [id, snapshot] of saved) patch(id, { figures: snapshot, live: false, status: 'saved' });
 				} catch {
@@ -159,9 +162,9 @@
 		<h1>Reports</h1>
 		<p class="page-sub">Live figures from Red61 each time Redports opens. Past figures stay on this device.</p>
 	</div>
-	{#if data.reports.length > 0}
+	{#if allReports.length > 0}
 	<div class="head-actions">
-		{#if data.reports.some(fetchable)}
+		{#if allReports.some(fetchable)}
 			<button
 				class="btn btn-secondary refresh-all"
 				type="button"
@@ -207,24 +210,7 @@
 	</div>
 {/if}
 
-{#if data.reports.length === 0}
-	<section class="panel empty-state" aria-labelledby="empty-title">
-		<h2 id="empty-title">Add your first report</h2>
-		<p class="prose">
-			Connect a Red61 Full Sales report to see its live sales here, then choose a daily notification, Telegram, or
-			both.
-		</p>
-		<ol class="empty-steps">
-			<li>In Red61, make a shareable link for a Full Sales report.</li>
-			<li>Paste the link, username and password into Redports.</li>
-			<li>Pick a time for the daily update.</li>
-		</ol>
-		<AddReportButton {usage} label="Add your first report" class="empty-cta" />
-		<p class="empty-note">Takes about two minutes. Steps for finding the link are on the next screen.</p>
-	</section>
-{:else}
-	<ul class="report-list" role="list">
-		{#each data.reports as report (report.id)}
+{#snippet reportCard(report: ReportRow)}
 			{@const paused = report.is_active === false}
 			{@const state = card(report.id)}
 			{@const credentials = !paused && (state.status === 'credentials' || Boolean(report.credentials_invalid_at))}
@@ -274,8 +260,12 @@
 				{#if !paused}
 					<div class="card-status" class:is-error={state.status === 'error' || credentials}>
 						{#if credentials}
-							<span>Red61 rejected the password.</span>
-							<a class="status-action" href={`/dashboard/reports/${report.id}#red61-password`}>Re-enter it</a>
+							{#if report.shared_by}
+								<span>Red61 rejected the password. The owner needs to re-enter it.</span>
+							{:else}
+								<span>Red61 rejected the password.</span>
+								<a class="status-action" href={`/dashboard/reports/${report.id}#red61-password`}>Re-enter it</a>
+							{/if}
 						{:else if state.status === 'error'}
 							<span>
 								{state.message ?? "Couldn't update."}
@@ -298,7 +288,9 @@
 						{/if}
 					</div>
 				{/if}
-				{#if !paused}
+				{#if report.shared_by}
+					<p class="card-shared">Shared by {report.shared_by} · View only</p>
+				{:else if !paused}
 					{@const channels = [report.push_enabled ? 'App' : '', report.telegram_enabled ? 'Telegram' : ''].filter(Boolean)}
 					{@const telegramMissing = report.telegram_enabled && !telegramLinked}
 					<a class="card-foot" href={`/dashboard/reports/${report.id}#delivery`} aria-label={`Updates for ${report.name}`}>
@@ -336,8 +328,39 @@
 					</a>
 				{/if}
 			</li>
-		{/each}
-	</ul>
+{/snippet}
+
+{#if allReports.length === 0}
+	<section class="panel empty-state" aria-labelledby="empty-title">
+		<h2 id="empty-title">Add your first report</h2>
+		<p class="prose">
+			Connect a Red61 Full Sales report to see its live sales here, then choose a daily notification, Telegram, or
+			both.
+		</p>
+		<ol class="empty-steps">
+			<li>In Red61, make a shareable link for a Full Sales report.</li>
+			<li>Paste the link, username and password into Redports.</li>
+			<li>Pick a time for the daily update.</li>
+		</ol>
+		<AddReportButton {usage} label="Add your first report" class="empty-cta" />
+		<p class="empty-note">Takes about two minutes. Steps for finding the link are on the next screen.</p>
+	</section>
+{:else}
+	{#if data.reports.length > 0}
+		<ul class="report-list" role="list">
+			{#each data.reports as report (report.id)}
+				{@render reportCard(report)}
+			{/each}
+		</ul>
+	{/if}
+	{#if data.sharedReports.length > 0}
+		<h2 class="list-heading">Shared with you</h2>
+		<ul class="report-list" role="list">
+			{#each data.sharedReports as report (report.id)}
+				{@render reportCard(report)}
+			{/each}
+		</ul>
+	{/if}
 {/if}
 
 <style>
@@ -398,6 +421,20 @@
 		font-size: var(--text-xs);
 		color: var(--color-ink-muted);
 		text-align: center;
+	}
+
+	.list-heading {
+		margin: var(--space-6) 0 var(--space-3);
+		font-size: var(--text-md);
+	}
+
+	.card-shared {
+		margin: auto 0 0;
+		padding: var(--space-3) var(--space-4);
+		border-top: 1px solid var(--color-border);
+		font-size: var(--text-xs);
+		color: var(--color-ink-muted);
+		overflow-wrap: anywhere;
 	}
 
 	.report-list {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import AuthProviders from '$lib/components/AuthProviders.svelte';
 	import TurnstileWidget from '$lib/components/TurnstileWidget.svelte';
 	import { Captcha, submitWithCaptcha } from '$lib/turnstile.svelte';
@@ -45,7 +46,7 @@
 	<AuthProviders
 		mode="signup"
 		error={form?.error}
-		email={form?.email ?? ''}
+		email={form?.email ?? page.url.searchParams.get('email') ?? ''}
 		{captcha}
 	/>
 {/if}

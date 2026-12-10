@@ -16,6 +16,9 @@ export const LIVE_RESPONSE_HEADERS: Record<string, string> = {
   Vary: "Cookie",
 };
 
+const REPORT_COLUMNS =
+  "id, shareable_link, red61_username, red61_password_encrypted, is_active, currency_code, currency_symbol, credentials_invalid_at";
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface LiveRequestContext {
@@ -40,6 +43,15 @@ function respond(status: number, body: LiveReport | LiveErrorBody, headers: Reco
   });
 }
 
+function credentialsInvalidBody(shared: boolean): LiveErrorBody {
+  return {
+    credentialsInvalid: true,
+    error: shared
+      ? "Red61 rejected the password. The owner needs to re-enter it."
+      : "Red61 rejected the password. Re-enter it to resume.",
+  };
+}
+
 export async function handleLiveReportRequest(context: LiveRequestContext): Promise<Response> {
   const guard = checkSameOriginJson(context.request);
   if (guard) return respond(guard.status, { error: guard.message });
@@ -49,9 +61,7 @@ export async function handleLiveReportRequest(context: LiveRequestContext): Prom
 
   const { data, error } = await context.userClient
     .from("reports")
-    .select(
-      "id, shareable_link, red61_username, red61_password_encrypted, is_active, currency_code, currency_symbol, credentials_invalid_at",
-    )
+    .select(REPORT_COLUMNS)
     .eq("id", context.reportId)
     .eq("user_id", context.userId)
     .maybeSingle();
@@ -59,18 +69,40 @@ export async function handleLiveReportRequest(context: LiveRequestContext): Prom
     console.error(`Report ${context.reportId}: live load failed (${error.code ?? "unknown"})`);
     return respond(502, { error: "Couldn't load this report. Try again in a moment." });
   }
-  const report = data as ReportRow | null;
+  let report = data as ReportRow | null;
+  let shared = false;
+  if (!report) {
+    // Shared with this user? RLS shows them only their own share rows.
+    const { data: share } = await context.userClient
+      .from("report_shares")
+      .select("report_id")
+      .eq("report_id", context.reportId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (!share) return respond(404, { error: "Report not found." });
+    // Recipients can't read the row themselves: it holds the credentials.
+    const { admin } = context.getAdmin();
+    const { data: sharedRow, error: sharedError } = await admin
+      .from("reports")
+      .select(REPORT_COLUMNS)
+      .eq("id", context.reportId)
+      .maybeSingle();
+    if (sharedError) {
+      console.error(`Report ${context.reportId}: shared live load failed (${sharedError.code ?? "unknown"})`);
+      return respond(502, { error: "Couldn't load this report. Try again in a moment." });
+    }
+    report = sharedRow as ReportRow | null;
+    shared = true;
+  }
   if (!report) return respond(404, { error: "Report not found." });
 
   if (report.is_active === false) {
-    return respond(409, { paused: true, error: "This report is paused." });
-  }
-  if (report.credentials_invalid_at) {
     return respond(409, {
-      credentialsInvalid: true,
-      error: "Red61 rejected the password. Re-enter it to resume.",
+      paused: true,
+      error: shared ? "Paused by the owner." : "This report is paused.",
     });
   }
+  if (report.credentials_invalid_at) return respond(409, credentialsInvalidBody(shared));
 
   const { admin, credentialEncryptionKey } = context.getAdmin();
 
@@ -86,12 +118,7 @@ export async function handleLiveReportRequest(context: LiveRequestContext): Prom
 
   const result = await fetchLiveReport(context.userClient, credentialEncryptionKey, report, { writeClient: admin });
   if (!result.ok) {
-    if (result.reason === "credentials") {
-      return respond(409, {
-        credentialsInvalid: true,
-        error: "Red61 rejected the password. Re-enter it to resume.",
-      });
-    }
+    if (result.reason === "credentials") return respond(409, credentialsInvalidBody(shared));
     return respond(502, {
       error:
         result.reason === "parse"

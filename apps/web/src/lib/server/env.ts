@@ -27,7 +27,7 @@ export interface AppEnv {
   BROADCAST_QUEUE: Queue<{ deliveryId: string }>;
   /** `redports-push-sends`: test and report-added pushes, sent by the ingest Worker. */
   PUSH_QUEUE: Queue<PushSendMessage>;
-  /** Cloudflare Email Service `send_email` binding, for security notices. Optional. */
+  /** Cloudflare Email Service `send_email` binding, for security notices and share emails. Optional. */
   EMAIL?: EmailSender;
 }
 

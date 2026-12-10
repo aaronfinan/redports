@@ -1,16 +1,45 @@
 import { fail } from "@sveltejs/kit";
+import { requireEnv } from "$lib/server/env";
+import { claimPendingShares, listSharedReports } from "$lib/server/sharing";
+import { createAdminClient } from "$lib/server/supabase-admin";
 import { loadDueTipPrompt } from "$lib/server/tip-prompts";
 import { tipPromptTriggerFor } from "$lib/tip-prompt";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, url, parent }) => {
-  const { data: reports } = await locals.supabase
-    .from("reports")
-    .select(
-      "id, name, num_events, num_venues, is_active, daily_updates, daily_update_time, daily_update_timezone, last_checked_at, last_check_error, credentials_invalid_at, currency_code, currency_symbol, push_enabled, telegram_enabled",
-    )
-    .eq("user_id", locals.user!.id)
-    .order("created_at", { ascending: true });
+  const admin = createAdminClient(requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]));
+  const [{ data: reports }, shared] = await Promise.all([
+    locals.supabase
+      .from("reports")
+      .select(
+        "id, name, num_events, num_venues, is_active, daily_updates, daily_update_time, daily_update_timezone, last_checked_at, last_check_error, credentials_invalid_at, currency_code, currency_symbol, push_enabled, telegram_enabled",
+      )
+      .eq("user_id", locals.user!.id)
+      .order("created_at", { ascending: true }),
+    // Invitations to this (confirmed) address become shares first.
+    claimPendingShares(admin, locals.user!.id).then(() => listSharedReports(admin, locals.user!.id)),
+  ]);
+
+  // Same shape as the user's own rows, so the list renders both. Shared
+  // reports have no daily update for the recipient (yet).
+  const sharedReports = shared.map((report) => ({
+    id: report.id,
+    name: report.name,
+    num_events: report.num_events,
+    num_venues: report.num_venues,
+    is_active: report.is_active,
+    daily_updates: false,
+    daily_update_time: "06:00:00",
+    daily_update_timezone: report.daily_update_timezone,
+    last_checked_at: null,
+    last_check_error: null,
+    credentials_invalid_at: report.credentials_invalid_at,
+    currency_code: report.currency_code,
+    currency_symbol: report.currency_symbol,
+    push_enabled: false,
+    telegram_enabled: false,
+    shared_by: report.owner_email as string | null,
+  }));
 
   // Automatic tip prompts: decided here, marked shown by
   // /api/tips/prompt when the page actually displays one.
@@ -31,7 +60,10 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
     pushDeviceCount = count ?? 0;
   }
 
-  return { reports: reports ?? [], tipPrompt, pushReportCount, pushDeviceCount };
+  return {
+    reports: (reports ?? []).map((report) => ({ ...report, shared_by: null as string | null })),
+    sharedReports,
+    tipPrompt, pushReportCount, pushDeviceCount };
 };
 
 export const actions: Actions = {

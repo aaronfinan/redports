@@ -2,6 +2,14 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { parseDeliveryForm, saveDeliverySettings } from "$lib/server/delivery";
 import { requireEnv, workerEnvOrUndefined } from "$lib/server/env";
 import { reenterRed61Password } from "$lib/server/reports";
+import {
+  leaveSharedReport,
+  listReportRecipients,
+  loadSharedReport,
+  normalizeShareEmail,
+  removeRecipient,
+  shareReport,
+} from "$lib/server/sharing";
 import { createAdminClient } from "$lib/server/supabase-admin";
 import { loadDueTipPrompt } from "$lib/server/tip-prompts";
 import { isSetupUrl } from "$lib/report-setup";
@@ -23,7 +31,33 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     locals.supabase.from("push_subscriptions").select("id", { count: "exact", head: true }),
   ]);
 
-  if (!report) error(404, "Report not found");
+  if (!report) {
+    // Shared with this user? Only the columns a recipient may see.
+    const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const shared = await loadSharedReport(createAdminClient(env), userId, params.id);
+    if (!shared) error(404, "Report not found");
+    return {
+      report: {
+        id: shared.id,
+        name: shared.name,
+        is_active: shared.is_active,
+        num_events: shared.num_events,
+        num_venues: shared.num_venues,
+        currency_code: shared.currency_code,
+        currency_symbol: shared.currency_symbol,
+        credentials_invalid_at: shared.credentials_invalid_at,
+        daily_update_timezone: shared.daily_update_timezone,
+      },
+      sharedBy: shared.owner_email,
+      recipients: [],
+      pushDeviceCount: 0,
+      setup: false,
+      tipPrompt: null,
+    };
+  }
+
+  const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+  const recipients = await listReportRecipients(createAdminClient(env), userId, report.id);
 
   // Setup finished (afterReportSetup): prompts 1 and 2 may show here.
   const { hasTipped, tipsEnabled } = await parent();
@@ -36,6 +70,8 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
   // Metadata only. Figures come from the device and the live endpoint.
   return {
     report,
+    sharedBy: null,
+    recipients,
     pushDeviceCount: pushDeviceCount ?? 0,
     setup: isSetupUrl(url) && report.is_active !== false,
     tipPrompt,
@@ -129,6 +165,53 @@ export const actions: Actions = {
       .maybeSingle();
     if (!resumed) return fail(404, { error: "Report not found." });
     return { success: true, activated: true };
+  },
+
+  /** Share with someone by email address (view only). */
+  share: async ({ request, params, locals }) => {
+    const parsed = normalizeShareEmail((await request.formData()).get("email"));
+    if (!parsed.ok) return fail(400, { shareError: parsed.error });
+
+    const { data: report } = await locals.supabase
+      .from("reports")
+      .select("id, name")
+      .eq("id", params.id)
+      .eq("user_id", locals.user!.id)
+      .maybeSingle();
+    if (!report) return fail(404, { shareError: "Report not found." });
+
+    const env = requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+    const worker = workerEnvOrUndefined();
+    const result = await shareReport({
+      admin: createAdminClient(env),
+      sender: worker?.EMAIL,
+      ownerId: locals.user!.id,
+      ownerEmail: locals.user!.email ?? "",
+      reportId: report.id,
+      reportName: report.name,
+      recipientEmail: parsed.email,
+      siteUrl: worker?.PUBLIC_SITE_URL || "https://redports.app",
+    });
+    if (!result.ok) return fail(result.status, { shareError: result.error, shareEmail: parsed.email });
+    return { shareMessage: result.message };
+  },
+
+  /** The owner removes someone, or cancels an invitation. */
+  unshare: async ({ request, params, locals }) => {
+    const form = await request.formData();
+    const userId = String(form.get("userId") ?? "");
+    const email = String(form.get("email") ?? "");
+    if (!userId && !email) return fail(400, { shareError: "Choose who to remove." });
+    const removed = await removeRecipient(locals.supabase, params.id, userId ? { userId } : { email });
+    if (!removed) return fail(400, { shareError: "Couldn't remove them. Try again." });
+    return { unshared: true };
+  },
+
+  /** A recipient leaves a report shared with them. */
+  leave: async ({ params, locals }) => {
+    const left = await leaveSharedReport(locals.supabase, locals.user!.id, params.id);
+    if (!left) return fail(400, { error: "Couldn't remove the report. Try again." });
+    redirect(303, "/dashboard");
   },
 
   delete: async ({ params, locals }) => {
